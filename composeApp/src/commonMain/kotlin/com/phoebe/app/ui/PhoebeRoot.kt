@@ -159,6 +159,7 @@ import com.phoebe.app.AppState
 import com.phoebe.app.PendingDuplicatePlaylistAdd
 import com.phoebe.app.PlaybackSnackbarNotice
 import com.phoebe.app.ai.AiSmokeDriver
+import com.phoebe.app.ai.aiSeedPrompt
 import com.phoebe.app.ai.aiSmokeConfigText
 import com.phoebe.app.ai.parseAiSmokeConfig
 import com.phoebe.app.feature.auth.AuthWelcomeMobileRoute
@@ -1273,6 +1274,11 @@ private fun PhoebeRootStateHolder(
         navigator.openBrowse(BrowseSection.Home)
         navigator.open(PhoebeRoute.AiPlaylists)
     }
+    /** "Create AI playlist based on this song": seed the prompt, then open the AI screen. */
+    val createAiPlaylistFromTrack: (Track) -> Unit = { track ->
+        state.aiPlaylists.startFromSeed(aiSeedPrompt(track))
+        openAiPlaylists()
+    }
     val openCollections: (CollectionEntry) -> Unit = { entry ->
         if (session.supportsCollectionEntry(entry)) {
             homePosterLoading = homePosterLoading.copy(collectionEntry = entry)
@@ -1418,6 +1424,11 @@ private fun PhoebeRootStateHolder(
     val metadataEditorActions = remember {
         MetadataEditorActions(onRequestEdit = { track -> metadataEditorTrack = track })
     }
+    val aiPlaylistSeedActions = remember(appSettings.aiPlaylists.enabled, state) {
+        AiPlaylistSeedActions(
+            onCreateFromTrack = if (appSettings.aiPlaylists.enabled) createAiPlaylistFromTrack else null,
+        )
+    }
     val downloadActions = remember(state) {
         DownloadActions(
             onDeleteDownloadedTracks = { tracks -> state.deleteDownloads(tracks) },
@@ -1444,6 +1455,7 @@ private fun PhoebeRootStateHolder(
         LocalFavoriteActions provides favoriteActions,
         LocalRatingActions provides ratingActions,
         LocalTrackNavigationActions provides trackNavigationActions,
+        LocalAiPlaylistSeedActions provides aiPlaylistSeedActions,
         LocalMetadataEditorActions provides metadataEditorActions,
         LocalDragDrop provides dragDrop,
         LocalSearchHistory provides searchHistory,

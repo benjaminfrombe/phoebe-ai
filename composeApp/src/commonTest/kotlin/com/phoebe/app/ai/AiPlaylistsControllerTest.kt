@@ -438,4 +438,67 @@ class AiPlaylistsControllerTest {
 
         assertEquals(listOf("t1", "t2"), harness.playedTracks.single().map { it.id })
     }
+
+    @Test
+    fun startFromSeedResetsReadyToIdleAndSetsPrompt() = runTest(StandardTestDispatcher()) {
+        val harness = harness()
+        harness.controller.onPromptChange("chill")
+        harness.controller.generate()
+        advanceUntilIdle()
+        assertIs<AiPlaylistsPhase.Ready>(harness.controller.state.value.phase)
+
+        harness.controller.startFromSeed("more songs like 'Song' by Artist")
+        advanceUntilIdle()
+
+        val state = harness.controller.state.value
+        assertEquals("more songs like 'Song' by Artist", state.prompt)
+        assertIs<AiPlaylistsPhase.Idle>(state.phase)
+        // The previous result is cleared: regenerate has nothing to build on.
+        assertEquals(false, state.canRegenerate)
+    }
+
+    @Test
+    fun startFromSeedCancelsRunningGenerationWithoutCallingEngine() = runTest(StandardTestDispatcher()) {
+        var cancelled = false
+        val harness = harness(
+            script = { _, emit ->
+                emit(AiPlaylistEvent.Log("start"))
+                try {
+                    awaitCancellation()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            },
+        )
+        harness.controller.onPromptChange("chill")
+        harness.controller.generate()
+        advanceUntilIdle()
+        assertIs<AiPlaylistsPhase.Generating>(harness.controller.state.value.phase)
+
+        harness.controller.startFromSeed("more songs like 'Song' by Artist")
+        advanceUntilIdle()
+
+        val state = harness.controller.state.value
+        assertTrue(cancelled)
+        assertIs<AiPlaylistsPhase.Idle>(state.phase)
+        assertEquals("more songs like 'Song' by Artist", state.prompt)
+        // Seeding must not start a new generation.
+        assertEquals(1, harness.requests.size)
+    }
+
+    @Test
+    fun startFromSeedKeepsModeAndUniqueArtists() = runTest(StandardTestDispatcher()) {
+        val harness = harness()
+        harness.controller.onPromptChange("chill")
+        harness.controller.onModeChange(AiPlaylistMode.Deep)
+        harness.controller.onUniqueArtistsChange(true)
+        advanceUntilIdle()
+
+        harness.controller.startFromSeed("more songs like 'Song' by Artist")
+
+        val state = harness.controller.state.value
+        assertEquals(AiPlaylistMode.Deep, state.mode)
+        assertEquals(true, state.uniqueArtists)
+    }
 }

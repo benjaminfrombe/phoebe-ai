@@ -153,6 +153,8 @@ fun TrackActionMenu(
     val ratingActions = LocalRatingActions.current
     val metadataEditorActions = LocalMetadataEditorActions.current
     val navigationActions = LocalTrackNavigationActions.current
+    val aiPlaylistSeedActions = LocalAiPlaylistSeedActions.current
+    val onCreateAiPlaylistFromTrack = aiPlaylistSeedActions.onCreateFromTrack
     val downloads = LocalDownloadStatus.current
     val downloadActions = LocalDownloadActions.current
     val downloadItem = track?.let { downloads.itemFor(it) }
@@ -212,6 +214,15 @@ fun TrackActionMenu(
                     onDismiss()
                 },
             )
+            if (onCreateAiPlaylistFromTrack != null) {
+                DropdownMenuItem(
+                    text = { Text("Create AI playlist based on this song") },
+                    onClick = {
+                        onCreateAiPlaylistFromTrack(track)
+                        onDismiss()
+                    },
+                )
+            }
             if (likeActions.likesEnabled && track.canTogglePlexLike()) {
                 val liked = likeActions.isLiked(track)
                 DropdownMenuItem(

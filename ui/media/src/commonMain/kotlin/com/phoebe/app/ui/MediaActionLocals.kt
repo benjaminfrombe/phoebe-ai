@@ -361,6 +361,17 @@ data class TrackNavigationActions(
 
 val LocalTrackNavigationActions = compositionLocalOf { TrackNavigationActions() }
 
+/**
+ * Seed action for the AI Playlists feature: opens the AI Playlists screen with a prompt
+ * built from the given track. Provided only when the AI Playlists feature is enabled;
+ * the default keeps every menu and player button that reads it hidden.
+ */
+data class AiPlaylistSeedActions(
+    val onCreateFromTrack: ((Track) -> Unit)? = null,
+)
+
+val LocalAiPlaylistSeedActions = compositionLocalOf { AiPlaylistSeedActions() }
+
 data class MetadataEditorActions(
     val onRequestEdit: (Track) -> Unit = {},
 )

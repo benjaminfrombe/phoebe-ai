@@ -71,6 +71,7 @@ import com.phoebe.app.domain.filterWith
 import com.phoebe.app.domain.parseAdvancedSearchQuery
 import com.phoebe.app.ui.ArtworkImage
 import com.phoebe.app.ui.AutoScrollingText
+import com.phoebe.app.ui.LocalAiPlaylistSeedActions
 import com.phoebe.app.ui.LocalMobileChromePadding
 import com.phoebe.app.ui.PhoebeIcon
 import com.phoebe.app.ui.PhoebeIconView
@@ -1480,6 +1481,16 @@ internal fun DefaultSearchTrackMenuContent(
                 onDismiss()
             },
         )
+        val onCreateAiPlaylistFromTrack = LocalAiPlaylistSeedActions.current.onCreateFromTrack
+        if (onCreateAiPlaylistFromTrack != null) {
+            DropdownMenuItem(
+                text = { Text("Create AI playlist based on this song") },
+                onClick = {
+                    onCreateAiPlaylistFromTrack(track)
+                    onDismiss()
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text("Download") },
             onClick = {

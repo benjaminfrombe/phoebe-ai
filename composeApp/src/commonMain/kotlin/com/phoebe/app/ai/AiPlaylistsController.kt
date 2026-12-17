@@ -25,6 +25,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
+ * Prompt seeded from a track for "Create AI playlist based on this song":
+ * `more songs like '<title>' by <artist>`, or `more songs like '<title>'` when the
+ * artist is blank. Inputs are trimmed.
+ */
+fun aiSeedPrompt(title: String, artist: String): String {
+    val trimmedTitle = title.trim()
+    val trimmedArtist = artist.trim()
+    return if (trimmedArtist.isBlank()) {
+        "more songs like '$trimmedTitle'"
+    } else {
+        "more songs like '$trimmedTitle' by $trimmedArtist"
+    }
+}
+
+/** Uses the track's primary artist, falling back to the album artist when it is blank. */
+fun aiSeedPrompt(track: Track): String =
+    aiSeedPrompt(track.title, track.artist.ifBlank { track.albumArtist.orEmpty() })
+
+/**
  * State holder for the AI Playlists screen: turns engine events into [AiPlaylistsUiState],
  * and forwards save / play requests into the existing playlist and playback paths.
  */
@@ -82,6 +101,21 @@ class AiPlaylistsController(
 
     fun onPromptChange(text: String) {
         mutableState.update { it.copy(prompt = text) }
+    }
+
+    /**
+     * Seeds the prompt from a track ("Create AI playlist based on this song"): cancels any
+     * running generation, clears the previous result and fills the prompt box, but does NOT
+     * start generating; the user reviews the prompt and presses Generate. Mode and
+     * uniqueArtists are kept as they are.
+     */
+    fun startFromSeed(prompt: String) {
+        generationJob?.cancel()
+        generationJob = null
+        lastResult = null
+        mutableState.update { state ->
+            state.copy(prompt = prompt, phase = AiPlaylistsPhase.Idle)
+        }
     }
 
     /** Per-run mode override; does not write back into the persisted settings. */
