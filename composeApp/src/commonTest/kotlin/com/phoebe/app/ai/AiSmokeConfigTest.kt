@@ -76,6 +76,21 @@ class AiSmokeConfigTest {
     }
 
     @Test
+    fun seedFromTrackParsesTrueAndFalse() {
+        val on = parseAiSmokeConfig(validJson(seedFromTrack = "true"))
+        assertNotNull(on)
+        assertTrue(on.wantsSeedFromTrack)
+
+        val off = parseAiSmokeConfig(validJson(seedFromTrack = "false"))
+        assertNotNull(off)
+        assertFalse(off.wantsSeedFromTrack)
+
+        val bogus = parseAiSmokeConfig(validJson(seedFromTrack = "yes"))
+        assertNotNull(bogus)
+        assertFalse(bogus.wantsSeedFromTrack)
+    }
+
+    @Test
     fun unknownModeFallsBackToCurate() {
         val config = parseAiSmokeConfig(validJson(mode = "Bogus"))
         assertNotNull(config)
@@ -102,6 +117,7 @@ class AiSmokeConfigTest {
         mode: String = "Curate",
         prompt: String? = "slow grooves",
         uniqueArtists: String? = null,
+        seedFromTrack: String? = null,
     ): String = """
         {
           "plexToken": "$plexToken",
@@ -110,7 +126,7 @@ class AiSmokeConfigTest {
           "llmBaseUrl": "https://llm.example.invalid/v1",
           "llmApiKey": "key-abc",
           "llmModel": "test-model"${if (prompt != null) ",\n  \"prompt\": \"$prompt\"" else ""},
-          "mode": "$mode"${if (uniqueArtists != null) ",\n  \"uniqueArtists\": \"$uniqueArtists\"" else ""}
+          "mode": "$mode"${if (uniqueArtists != null) ",\n  \"uniqueArtists\": \"$uniqueArtists\"" else ""}${if (seedFromTrack != null) ",\n  \"seedFromTrack\": \"$seedFromTrack\"" else ""}
         }
     """.trimIndent()
 }

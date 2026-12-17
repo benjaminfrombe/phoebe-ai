@@ -26,6 +26,8 @@ data class AiSmokeConfig(
     val saveToPlex: String = "true",
     /** "true" / "false"; when true the playlist uses at most one track per artist. */
     val uniqueArtists: String = "false",
+    /** "true" / "false"; when true the driver seeds from a real track and uses that prompt. */
+    val seedFromTrack: String = "false",
 ) {
     val aiMode: AiPlaylistMode
         get() = AiPlaylistMode.entries.firstOrNull { it.name.equals(mode.trim(), ignoreCase = true) }
@@ -36,6 +38,9 @@ data class AiSmokeConfig(
 
     val wantsUniqueArtists: Boolean
         get() = uniqueArtists.trim().equals("true", ignoreCase = true)
+
+    val wantsSeedFromTrack: Boolean
+        get() = seedFromTrack.trim().equals("true", ignoreCase = true)
 
     /** Null when the required fields are present; a short reason otherwise. */
     fun missingRequiredField(): String? = when {

@@ -514,6 +514,9 @@ private fun PhoebeRootStateHolder(
     // desktop env PHOEBE_AI_SMOKE_CONFIG or -Dphoebe.aiSmokeConfig), drive the real AI Playlists
     // flow end to end alongside the normal UI. No file reads and no coroutines when unset.
     val aiSmokeConfig = remember { parseAiSmokeConfig(aiSmokeConfigText()) }
+    // Assigned below, when createAiPlaylistFromTrack is built; the smoke LaunchedEffect only
+    // runs after composition, so the assignment is always in place before the driver starts.
+    var aiSmokeSeedFromTrackAction: ((Track) -> Unit)? = null
     if (aiSmokeConfig != null) {
         LaunchedEffect(state, navigator, aiSmokeConfig) {
             AiSmokeDriver(
@@ -524,6 +527,7 @@ private fun PhoebeRootStateHolder(
                 controller = state.aiPlaylists,
                 openAiScreen = { navigator.open(PhoebeRoute.AiPlaylists) },
                 savedPlaylist = { state.lastAiSmokeSavedPlaylist },
+                seedFromTrack = { track -> aiSmokeSeedFromTrackAction?.invoke(track) },
             ).run()
         }
     }
@@ -1279,6 +1283,7 @@ private fun PhoebeRootStateHolder(
         state.aiPlaylists.startFromSeed(aiSeedPrompt(track))
         openAiPlaylists()
     }
+    aiSmokeSeedFromTrackAction = createAiPlaylistFromTrack
     val openCollections: (CollectionEntry) -> Unit = { entry ->
         if (session.supportsCollectionEntry(entry)) {
             homePosterLoading = homePosterLoading.copy(collectionEntry = entry)

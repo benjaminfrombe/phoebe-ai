@@ -822,7 +822,8 @@ tasks.withType<JavaExec>().configureEach {
         ?.takeIf { it.isNotBlank() }
         ?.let { systemProperty("phoebe.desktop.navigationPath", it) }
     val debugHome = File(System.getProperty("user.home"), ".phoebe-debug")
-    systemProperty("phoebe.storage.root", debugHome.absolutePath)
+    val phoebeStorageRoot = System.getenv("PHOEBE_STORAGE_ROOT")?.takeIf { it.isNotBlank() }
+    systemProperty("phoebe.storage.root", phoebeStorageRoot ?: debugHome.absolutePath)
 
     // Compose Desktop always passes -Xdock:icon for the production .icns; swap it for debug runs.
     if (System.getProperty("os.name").lowercase().contains("mac")) {

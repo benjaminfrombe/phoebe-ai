@@ -24,6 +24,11 @@ class AiSmokeDriver(
     private val openAiScreen: () -> Unit,
     /** The playlist object captured from the most recent AI-playlists save (for cleanup). */
     private val savedPlaylist: () -> com.phoebe.app.domain.Playlist?,
+    /**
+     * The same "Create AI playlist based on this song" action the track menu uses: seeds the
+     * prompt via [com.phoebe.app.ai.AiPlaylistsController.startFromSeed] and opens the screen.
+     */
+    private val seedFromTrack: (com.phoebe.app.domain.Track) -> Unit = {},
     private val nowMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
@@ -44,7 +49,20 @@ class AiSmokeDriver(
         configureSettings()
         openAiScreen()
         sleep(ScreenSettleDelayMs)
-        val ready = generateAndWait()
+        
+        // If seedFromTrack is enabled, seed from a real track before generating. The seed
+        // source track comes from a first normal generation, so the seed path runs against a
+        // real library track exactly like the menu action does.
+        var ready = if (config.wantsSeedFromTrack) {
+            val sourceReady = generateAndWait()
+            if (sourceReady == null) return
+            if (!seedFromRealTrack(sourceReady.tracks.firstOrNull())) return
+            // Short settle so the seeded prompt is visible on screen for the screenshot.
+            sleep(SeedPromptSettleMs)
+            generateAndWait(keepSeededPrompt = true)
+        } else {
+            generateAndWait()
+        }
         if (ready == null) return
         if (config.shouldSaveToPlex && !saveAndCleanup(ready)) return
         aiSmokeEmit("PHOEBE_AI_SMOKE_OK tracks=${ready.tracks.size}")
@@ -109,8 +127,8 @@ class AiSmokeDriver(
 
     // ---- Step c + d: generate and wait --------------------------------------------------------
 
-    private suspend fun generateAndWait(): AiPlaylistsPhase.Ready? {
-        controller.onPromptChange(config.prompt)
+    private suspend fun generateAndWait(keepSeededPrompt: Boolean = false): AiPlaylistsPhase.Ready? {
+        if (!keepSeededPrompt) controller.onPromptChange(config.prompt)
         controller.onModeChange(config.aiMode)
         controller.onUniqueArtistsChange(config.wantsUniqueArtists)
         controller.generate()
@@ -135,6 +153,62 @@ class AiSmokeDriver(
         }
         aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=generation-timeout timeoutMs=$GenerationTimeoutMs")
         return null
+    }
+
+    // ---- Seed from real track (optional, for B smoke) --------------------------------------
+
+    /**
+     * Seeds the prompt from a real track: invokes the same seed path the track menu uses
+     * ([seedFromTrack], wired to the root's createAiPlaylistFromTrack), then verifies the
+     * controller picked the seed prompt up and sits in [AiPlaylistsPhase.Idle]. Returns true
+     * on success, false on failure (which emits PHOEBE_AI_SMOKE_FAILED).
+     */
+    private suspend fun seedFromRealTrack(track: com.phoebe.app.feature.aiplaylists.AiPlaylistTrackUi?): Boolean {
+        if (track == null) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=no-track-available-for-seed")
+            return false
+        }
+        // The seed path (createAiPlaylistFromTrack) only reads title / artist / albumArtist from
+        // the track; stream URLs are irrelevant for a generated result track, so map the UI track
+        // onto a minimal domain Track.
+        val seedTrack = com.phoebe.app.domain.Track(
+            id = track.id,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            streamUrl = "",
+            downloadUrl = "",
+            thumbUrl = track.thumbUrl,
+        )
+        aiSmokeEmit(
+            "PHOEBE_AI_SMOKE_SEED_SOURCE title=${singleLineSmokeValue(seedTrack.title)} " +
+                "artist=${singleLineSmokeValue(seedTrack.artist)}",
+        )
+
+        val seedPrompt = aiSeedPrompt(seedTrack)
+        seedFromTrack(seedTrack)
+
+        val deadline = nowMs() + SeedStateTimeoutMs
+        var state = controller.state.value
+        while (nowMs() < deadline && (state.prompt != seedPrompt || state.phase !is AiPlaylistsPhase.Idle)) {
+            sleep(PollIntervalMs)
+            state = controller.state.value
+        }
+        if (state.prompt != seedPrompt) {
+            aiSmokeEmit(
+                "PHOEBE_AI_SMOKE_FAILED reason=seed-prompt-mismatch expected=${singleLineSmokeValue(seedPrompt)} " +
+                    "actual=${singleLineSmokeValue(state.prompt)}",
+            )
+            return false
+        }
+        if (state.phase !is AiPlaylistsPhase.Idle) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=seed-phase-not-idle phase=${state.phase}")
+            return false
+        }
+
+        aiSmokeEmit("PHOEBE_AI_SMOKE_SEEDED prompt=${singleLineSmokeValue(seedPrompt)}")
+        return true
     }
 
     // ---- Step e: save to Plex and delete the test playlist again ------------------------------
@@ -204,6 +278,8 @@ class AiSmokeDriver(
         const val SettingsTimeoutMs = 15_000L
         const val GenerationTimeoutMs = 300_000L
         const val SaveTimeoutMs = 60_000L
+        const val SeedStateTimeoutMs = 10_000L
+        const val SeedPromptSettleMs = 5_000L
     }
 }
 
