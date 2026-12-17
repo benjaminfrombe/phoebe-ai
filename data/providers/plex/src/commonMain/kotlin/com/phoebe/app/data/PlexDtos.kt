@@ -157,6 +157,8 @@ data class PlexMetadataDto(
     @SerialName("Media") val media: List<PlexMediaDto> = emptyList(),
     val summary: String? = null,
     val studio: String? = null,
+    /** Sonic-similarity distance from `/library/metadata/{id}/nearest`; absent on other responses. */
+    val distance: Double? = null,
 )
 
 @Serializable

@@ -1422,18 +1422,172 @@ class PlexClient private constructor(
         }
     }
 
-    suspend fun deletePlaylist(server: PlexServer, token: String, playlistRatingKey: String) {
-        withReachableBase(server, token) { base ->
+    suspend fun deletePlaylist(server: PlexServer, token: String, playlistRatingKey: String): Boolean {
+        return withReachableBase(server, token) { base ->
             val response = httpClient.delete("$base/playlists/$playlistRatingKey") {
                 plexServerAuth(token)
                 header(HttpHeaders.Accept, "application/json")
+            }
+            if (response.status.value == 404) {
+                PhoebeLog.d("PlexClient") { "deletePlaylist: playlist/$playlistRatingKey already gone (404)" }
+                return@withReachableBase false
             }
             if (!response.status.isSuccess()) {
                 val body = response.bodyAsText()
                 error("Plex delete playlist failed (${response.status.value}) via $base: ${body.take(200)}")
             }
+            true
         }
     }
+
+    // ==================================================================================
+    // T3: SONIC SIMILARITY, LIBRARY LISTINGS AND TAG VOCABULARY (AI playlist retrieval)
+    // ==================================================================================
+
+    /**
+     * Sonically similar tracks for [ratingKey] via the undocumented-but-stable PMS
+     * `/library/metadata/{id}/nearest` endpoint (Plexamp uses it; PMS >= 1.41 with
+     * sonic analysis). Each result carries the server-computed [PlexNearestTrack.distance]
+     * (smaller = more similar); the field may be absent and stays null then.
+     *
+     * Maps through [PlexMetadataDto.toTrack] exactly like the rest of the catalog, so
+     * [PlexNearestTrack.track.id] is the Plex ratingKey; items [toTrack] rejects are skipped.
+     */
+    suspend fun fetchNearestTracks(
+        server: PlexServer,
+        token: String,
+        ratingKey: String,
+        limit: Int = 30,
+        maxDistance: Double = 0.25,
+    ): List<PlexNearestTrack> {
+        if (ratingKey.isBlank() || limit <= 0) return emptyList()
+        val response: PlexMediaContainerResponse = withReachableBase(server, token) { base ->
+            val response = httpClient.get("$base/library/metadata/$ratingKey/nearest") {
+                plexServerAuth(token)
+                header(HttpHeaders.Accept, "application/json")
+                parameter("limit", limit)
+                parameter("maxDistance", maxDistance)
+            }
+            if (!response.status.isSuccess()) {
+                val body = response.bodyAsText()
+                error("Plex nearest tracks failed (${response.status.value}) via $base: ${body.take(200)}")
+            }
+            response.body()
+        }
+        return response.mediaContainer.metadata
+            .filter { it.type == null || it.type == "track" }
+            .mapNotNull { item ->
+                item.toTrack(server, token)?.let { PlexNearestTrack(it, item.distance) }
+            }
+    }
+
+    /**
+     * Every track in [library], paging `/library/sections/{id}/all?type=10` with
+     * `X-Plex-Container-Start`/`X-Plex-Container-Size` until `totalSize` is reached.
+     * Reuses [libraryTracksPage] so connection resolution and paging behave exactly like
+     * the catalog sync. Result is sorted by numeric ratingKey ascending (non-numeric keys
+     * last, then lexicographic) for deterministic AI-planning contexts.
+     */
+    suspend fun fetchAllLibraryTracks(
+        server: PlexServer,
+        library: MusicLibrary,
+        token: String,
+        pageSize: Int = 1000,
+    ): List<Track> {
+        val size = pageSize.coerceAtLeast(1)
+        val tracks = mutableListOf<Track>()
+        var start = 0
+        var totalSize: Int? = null
+        while (true) {
+            val page = libraryTracksPage(server, library, token, start = start, size = size)
+            tracks += page.tracks
+            totalSize = page.totalSize ?: totalSize
+            val done = page.tracks.isEmpty() || (totalSize != null && tracks.size >= totalSize)
+            if (done) break
+            start = page.nextOffset.coerceAtLeast(start + 1)
+        }
+        return tracks.sortedWith(plexTrackRatingKeyComparator())
+    }
+
+    /**
+     * Free-text track search via `/library/sections/{id}/search?type=10&query={encoded}&limit={n}`.
+     * The query value is URL-encoded by ktor's parameter builder; items [PlexMetadataDto.toTrack]
+     * rejects are skipped.
+     */
+    suspend fun searchLibraryTracks(
+        server: PlexServer,
+        library: MusicLibrary,
+        token: String,
+        query: String,
+        limit: Int = 20,
+    ): List<Track> {
+        if (query.isBlank() || limit <= 0) return emptyList()
+        val response: PlexMediaContainerResponse = plexGet(
+            server,
+            token,
+            "/library/sections/${library.key}/search?type=$PlexTrackType&limit=$limit&query=${query.encodeURLParameter()}",
+        )
+        return response.mediaContainer.metadata
+            .filter { it.type == null || it.type == "track" }
+            .mapNotNull { it.toTrack(server, token) }
+            .take(limit)
+    }
+
+    /**
+     * Tag vocabulary for [kind] (`/library/sections/{id}/{genre|mood|style}?type=10`).
+     * Directory entries carry `key` (usable as filter value) and `title`.
+     */
+    suspend fun fetchLibraryTagValues(
+        server: PlexServer,
+        library: MusicLibrary,
+        token: String,
+        kind: PlexTagKind,
+    ): List<PlexTagValue> {
+        val response: PlexMediaContainerResponse = plexGet(
+            server,
+            token,
+            "/library/sections/${library.key}/${kind.path}?type=$PlexTrackType",
+        )
+        return response.mediaContainer.directories
+            .mapNotNull { directory ->
+                val title = directory.title.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val key = directory.key.trim().takeIf { it.isNotBlank() } ?: title
+                PlexTagValue(key = key, title = title)
+            }
+    }
+
+    /**
+     * Tracks carrying one tag value. Direct single-pass fetch of
+     * `/library/sections/{id}/all?type=10&{kind}={encoded}` (bounded by [limit]), so no
+     * multi-path probing happens; the tag [key] comes from [fetchLibraryTagValues] and is
+     * URL-encoded by ktor.
+     */
+    suspend fun fetchTracksByTag(
+        server: PlexServer,
+        library: MusicLibrary,
+        token: String,
+        kind: PlexTagKind,
+        tagKey: String,
+        limit: Int = 200,
+    ): List<Track> {
+        if (tagKey.isBlank() || limit <= 0) return emptyList()
+        val page = tracksForFilterPathPage(
+            server = server,
+            token = token,
+            path = "/library/sections/${library.key}/all?type=$PlexTrackType&${kind.path}=${tagKey.encodeURLParameter()}",
+            start = 0,
+            size = limit,
+        )
+        return page.tracks
+    }
+
+    /** Numeric ratingKeys sort ascending; non-numeric keys last, then lexicographic. */
+    private fun plexTrackRatingKeyComparator(): Comparator<Track> =
+        compareBy(
+            { track -> track.id.toLongOrNull() == null },
+            { track -> track.id.toLongOrNull() ?: 0L },
+            { track -> track.id },
+        )
 
     suspend fun movePlaylistItemToTop(
         server: PlexServer,
@@ -2973,6 +3127,29 @@ data class PlexTrackPage(
             else -> size > 0
         }
 }
+
+/**
+ * Sonically similar track plus the server-computed distance from the PMS
+ * `/library/metadata/{id}/nearest` endpoint (smaller = more similar). Distance is null
+ * when the server omits the attribute.
+ */
+data class PlexNearestTrack(
+    val track: Track,
+    val distance: Double?,
+)
+
+/** Tag vocabularies exposed by `/library/sections/{id}/{path}?type=10`. */
+enum class PlexTagKind(val path: String) {
+    Genre("genre"),
+    Mood("mood"),
+    Style("style"),
+}
+
+/** One tag value from a tag vocabulary endpoint: [key] is the filter value, [title] the display name. */
+data class PlexTagValue(
+    val key: String,
+    val title: String,
+)
 
 enum class PlexTimelineState(val wireValue: String) {
     Playing("playing"),
