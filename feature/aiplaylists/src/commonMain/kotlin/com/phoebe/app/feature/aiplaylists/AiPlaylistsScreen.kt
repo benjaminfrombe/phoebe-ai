@@ -436,7 +436,7 @@ private fun PromptComposer(
                 .clickable { actions.onUniqueArtistsChange(!state.uniqueArtists) }
                 .padding(top = 8.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Checkbox(
                 checked = state.uniqueArtists,

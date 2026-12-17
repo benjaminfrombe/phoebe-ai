@@ -25,6 +25,7 @@ fun AiPlaylistsRoute(
         actions = AiPlaylistsActions(
             onPromptChange = controller::onPromptChange,
             onModeChange = controller::onModeChange,
+            onUniqueArtistsChange = controller::onUniqueArtistsChange,
             onGenerate = controller::generate,
             onCancel = controller::cancel,
             onRegenerate = controller::regenerate,

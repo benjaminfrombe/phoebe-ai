@@ -102,6 +102,7 @@ Install HEAD on Benjamin's iPhone (approved) and the iOS simulator.
 | T10d | "Create AI playlist based on this song" in every track overflow menu (gated), opens AI Playlists with a pre-filled prompt "more songs like '<title>' by <artist>" (`LocalAiPlaylistSeedActions` + `AiPlaylistsController.startFromSeed`, resets to Idle, does not auto-generate); TrackActionMenu + search menu | GLM impl | done (c3b1508a) |
 | T10f | Smoke hook: `seedFromTrack` step through the real menu seed path; desktop run task honors `PHOEBE_STORAGE_ROOT` so a smoke instance can run beside a normal one | GLM tester | done (6e0c972f) |
 | T11 | Curate + Unique artists: retriever caps 2 per artist and widens the pool (tag-artist expansion, up to 12 extra nearest calls, keyword search, seeded shuffle last) to 2x target distinct artists; engine backfills a short unique selection from unused candidates; prompt asks for exactly N tracks by N artists | GLM impl | done (d13f301e) |
+| T12 | Fix: Unique artists checkbox did nothing (AiPlaylistsRoute did not wire onUniqueArtistsChange, all platforms) and its label touched the box (spacing 2 -> 10 dp); deployed to the iPhone without a test run at Benjamin's request | orchestrator | done |
 | T10e | Player view: subtle AI icon button for the current track, same pre-fill flow (gated, hidden for radio); desktop next to Like, mobile full-player utility row | GLM impl | done (750c17fb) |
 
 ## Test evidence
@@ -178,6 +179,7 @@ BPM prompt: all models degraded gracefully (no failure, rationale states BPM is 
 
 ## Log
 
+- 2026-12-17: T12 Unique artists checkbox wiring + spacing fix (reported by Benjamin on the iPhone).
 - 2026-12-17: T11 Curate + Unique artists fix (8 -> 40 tracks on the real library).
 - 2026-12-17: T10 done: Create AI Playlist row, Unique artists (persisted), artist spread in all modes, seed-from-song in track menus and the player; full gates and four real-server smokes green; Benjamin's desktop app restarted on the new build.
 - 2026-12-17: Final gate and iOS/desktop smoke green; Keychain errSecParam fixed; PROGRESS final.
