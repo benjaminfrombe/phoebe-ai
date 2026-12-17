@@ -1,3 +1,5 @@
+phoebe-ai is a fork of [Phoebe](https://github.com/j-roskopf/Phoebe) that adds AI playlists generated from natural-language prompts, using Plex sonic similarity and any OpenAI-compatible LLM endpoint.
+
 # Phoebe
 
 <p align="center">

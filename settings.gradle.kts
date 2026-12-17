@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Phoebe"
+rootProject.name = "phoebe-ai"
 includeBackendModules()
 include(":androidApp")
 include(":composeApp")
