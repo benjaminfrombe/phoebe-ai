@@ -3,6 +3,7 @@
 package com.phoebe.app.platform
 
 import com.phoebe.app.domain.ListenBrainzCredentialStorageStatus
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.get
@@ -13,13 +14,20 @@ import kotlinx.cinterop.value
 import platform.CoreFoundation.CFDataGetBytePtr
 import platform.CoreFoundation.CFDataGetLength
 import platform.CoreFoundation.CFDataRef
+import platform.CoreFoundation.CFDictionaryAddValue
+import platform.CoreFoundation.CFDictionaryCreateMutable
 import platform.CoreFoundation.CFDictionaryRef
+import platform.CoreFoundation.CFMutableDictionaryRef
 import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.CFStringCreateWithCString
+import platform.CoreFoundation.CFStringRef
 import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanTrue
+import platform.CoreFoundation.kCFStringEncodingUTF8
+import platform.CoreFoundation.kCFTypeDictionaryKeyCallBacks
+import platform.CoreFoundation.kCFTypeDictionaryValueCallBacks
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
-import platform.Foundation.NSDictionary
 import platform.Foundation.create
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
@@ -39,40 +47,41 @@ import platform.Security.kSecValueData
 
 actual fun createSecureCredentialStore(): SecureCredentialStore = IosSecureCredentialStore()
 
-private class IosSecureCredentialStore : SecureCredentialStore {
+internal open class IosSecureCredentialStore(
+    private val service: String = IosListenBrainzService,
+) : SecureCredentialStore {
     override val availability: SecureCredentialAvailability = SecureCredentialAvailability(
         status = ListenBrainzCredentialStorageStatus.PersistentSecure,
         description = "iOS Keychain",
     )
 
-    @Suppress("UNCHECKED_CAST")
-    override suspend fun read(key: SecureCredentialKey): String? {
-        val query = keychainQuery(key) + mapOf(
-            kSecReturnData to kCFBooleanTrue,
-            kSecMatchLimit to kSecMatchLimitOne,
-        )
-        return memScoped {
-            val result = alloc<CFTypeRefVar>()
-            val status = query.withCfDictionary { cfQuery ->
-                SecItemCopyMatching(cfQuery, result.ptr)
-            }
-            if (status == errSecItemNotFound) return@memScoped null
-            if (status != errSecSuccess) return@memScoped null
-            val dataRef = result.value ?: return@memScoped null
-            val value = (dataRef as CFDataRef).toByteArray().decodeToString()
-            CFRelease(dataRef)
-            value
+    override suspend fun read(key: SecureCredentialKey): String? = memScoped {
+        val result = alloc<CFTypeRefVar>()
+        val status = withKeychainDictionary {
+            addConstant(kSecClass, kSecClassGenericPassword)
+            addService()
+            addAccount(key)
+            addConstant(kSecReturnData, kCFBooleanTrue)
+            addConstant(kSecMatchLimit, kSecMatchLimitOne)
+            SecItemCopyMatching(ref, result.ptr)
         }
+        if (status == errSecItemNotFound) return@memScoped null
+        if (status != errSecSuccess) return@memScoped null
+        val dataRef = result.value ?: return@memScoped null
+        val value = (dataRef as CFDataRef).toByteArray().decodeToString()
+        CFRelease(dataRef)
+        value
     }
 
     override suspend fun write(key: SecureCredentialKey, value: String) {
         delete(key)
-        val attributes = keychainQuery(key) + mapOf(
-            kSecAttrAccessible to kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData to value.encodeToByteArray().toNSData(),
-        )
-        val status = attributes.withCfDictionary { cfAttributes ->
-            SecItemAdd(cfAttributes, null)
+        val status = withKeychainDictionary {
+            addConstant(kSecClass, kSecClassGenericPassword)
+            addService()
+            addAccount(key)
+            addConstant(kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+            addData(kSecValueData, value.encodeToByteArray())
+            SecItemAdd(ref, null)
         }
         if (status != errSecSuccess) {
             error("Unable to store ${key.account} in the iOS Keychain (OSStatus $status).")
@@ -80,17 +89,21 @@ private class IosSecureCredentialStore : SecureCredentialStore {
     }
 
     override suspend fun delete(key: SecureCredentialKey) {
-        keychainQuery(key).withCfDictionary { query ->
-            SecItemDelete(query)
+        withKeychainDictionary {
+            addConstant(kSecClass, kSecClassGenericPassword)
+            addService()
+            addAccount(key)
+            SecItemDelete(ref)
         }
     }
 
-    private fun keychainQuery(key: SecureCredentialKey): Map<Any?, Any?> =
-        mapOf(
-            kSecClass to kSecClassGenericPassword,
-            kSecAttrService to IosListenBrainzService,
-            kSecAttrAccount to key.account,
-        )
+    private fun KeychainDictionary.addService() {
+        addString(kSecAttrService, service)
+    }
+
+    private fun KeychainDictionary.addAccount(key: SecureCredentialKey) {
+        addString(kSecAttrAccount, key.account)
+    }
 }
 
 private val SecureCredentialKey.account: String
@@ -103,14 +116,59 @@ private val SecureCredentialKey.account: String
         SecureCredentialKey.AiPlaylistApiKey -> "aiPlaylistApiKey"
     }
 
-@Suppress("UNCHECKED_CAST")
-private inline fun <T> Map<Any?, Any?>.withCfDictionary(block: (CFDictionaryRef) -> T): T {
-    val dictionary = NSDictionary.create(dictionary = this)
-    val retained = CFBridgingRetain(dictionary) as CFDictionaryRef
-    return try {
-        block(retained)
+/**
+ * Builds a SecItem query dictionary with CoreFoundation directly.
+ *
+ * Bridging a Kotlin Map (or an NSMutableDictionary) with CFBridgingRetain boxes the
+ * raw CFStringRef/CFTypeRef pointers, and the Security framework rejects the result
+ * with errSecParam (-50). The kSec* constants are already CFTypeRefs and are passed
+ * straight through; strings and data we create ourselves are bridged with
+ * CFBridgingRetain and released right after CFDictionaryAddValue retains them.
+ */
+private inline fun <T> withKeychainDictionary(
+    block: KeychainDictionary.() -> T,
+): T = memScoped {
+    val ref = CFDictionaryCreateMutable(
+        null,
+        8,
+        kCFTypeDictionaryKeyCallBacks.ptr,
+        kCFTypeDictionaryValueCallBacks.ptr,
+    ) ?: error("Unable to create CFMutableDictionary for the iOS Keychain query.")
+    val dictionary = KeychainDictionary(ref)
+    try {
+        block(dictionary)
     } finally {
-        CFRelease(retained)
+        dictionary.close()
+    }
+}
+
+private class KeychainDictionary constructor(
+    val ref: CFMutableDictionaryRef,
+) : AutoCloseable {
+    fun addConstant(key: CFStringRef?, value: COpaquePointer?) {
+        CFDictionaryAddValue(ref, key, value)
+    }
+
+    fun addString(key: CFStringRef?, value: String) {
+        val cfString = CFStringCreateWithCString(null, value, kCFStringEncodingUTF8)
+        try {
+            CFDictionaryAddValue(ref, key, cfString)
+        } finally {
+            CFRelease(cfString)
+        }
+    }
+
+    fun addData(key: CFStringRef?, value: ByteArray) {
+        val cfData = CFBridgingRetain(value.toNSData()) as CFDataRef
+        try {
+            CFDictionaryAddValue(ref, key, cfData)
+        } finally {
+            CFRelease(cfData)
+        }
+    }
+
+    override fun close() {
+        CFRelease(ref)
     }
 }
 
