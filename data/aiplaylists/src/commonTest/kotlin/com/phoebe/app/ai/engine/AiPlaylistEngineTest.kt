@@ -591,6 +591,181 @@ class AiPlaylistEngineTest {
         assertEquals(1, failure.count { it is AiPlaylistEvent.Completed || it is AiPlaylistEvent.Failed })
     }
 
+    // ---------------------------------------------------------------- unique artists and spread
+
+    private fun deepRequestUnique(prompt: String = "slow groove songs") = AiPlaylistRequest(
+        prompt = prompt,
+        mode = AiPlaylistMode.Deep,
+        endpoint = endpoint,
+        uniqueArtists = true,
+    )
+
+    private fun curateRequestUnique(prompt: String = "90s hip hop party") = AiPlaylistRequest(
+        prompt = prompt,
+        mode = AiPlaylistMode.Curate,
+        endpoint = endpoint,
+        uniqueArtists = true,
+    )
+
+    private fun fastRequestUnique(prompt: String = "upbeat rock") = AiPlaylistRequest(
+        prompt = prompt,
+        mode = AiPlaylistMode.Fast,
+        endpoint = endpoint,
+        uniqueArtists = true,
+    )
+
+    @Test
+    fun deepUniqueArtistsKeepsOneTrackPerArtistKey() = runTest {
+        val tracks = listOf(
+            testTrack("1", artist = "A"),
+            testTrack("2", artist = "a; Other"), // same key as 1: case insensitive, split on ';'
+            testTrack("3", artist = "  A  "), // same key as 1: whitespace collapsed
+            testTrack("4", artist = "B"),
+            testTrack("5", artist = "C"),
+            testTrack("6", artist = "D"),
+            testTrack("7", artist = "E"),
+        )
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6", "7")))),
+        )
+
+        val completed = eventsOf(engine, deepRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals(listOf("1", "4", "5", "6", "7"), completed.result.trackIds())
+        assertTrue(completed.result.planLog.any { it.contains("Unique artists: kept 1 track per artist (dropped 2)") })
+    }
+
+    @Test
+    fun curateUniqueArtistsKeepsOneTrackPerArtist() = runTest {
+        val tracks = listOf(
+            testTrack("1", artist = "A"),
+            testTrack("2", artist = "A"),
+            testTrack("3", artist = "A"),
+            testTrack("4", artist = "B"),
+            testTrack("5", artist = "C"),
+            testTrack("6", artist = "D"),
+            testTrack("7", artist = "E"),
+        )
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            retriever = CandidateRetriever { _, _ -> CandidateSet(tracks) },
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6", "7")))),
+        )
+
+        val completed = eventsOf(engine, curateRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals(listOf("1", "4", "5", "6", "7"), completed.result.trackIds())
+        assertTrue(completed.result.planLog.any { it.contains("Unique artists: kept 1 track per artist (dropped 2)") })
+    }
+
+    @Test
+    fun fastUniqueArtistsKeepsOneTrackPerArtistIncludingSeeds() = runTest {
+        val seed = testTrack("1", title = "Seed Song", artist = "Seed Artist")
+        val dup = testTrack("2", artist = "Seed Artist")
+        val others = listOf(
+            testTrack("3", artist = "B"),
+            testTrack("4", artist = "C"),
+            testTrack("5", artist = "D"),
+            testTrack("6", artist = "E"),
+        )
+        val source = FakeAiLibrarySource(
+            tracks = listOf(seed, dup) + others,
+            nearest = mapOf("1" to listOf(AiScoredTrack(dup, 0.1)) + others.map { AiScoredTrack(it, 0.2) }),
+            searchOverride = { query -> if (query.contains("Seed Song")) listOf(seed) else emptyList() },
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(seedQueries = listOf("Seed Song Seed Artist")))),
+        )
+
+        val completed = eventsOf(engine, fastRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        val ids = completed.result.trackIds()
+        assertEquals(listOf("1", "3", "4", "5", "6"), ids, "only one Seed Artist track may survive")
+        assertTrue(completed.result.planLog.any { it.contains("Unique artists: kept 1 track per artist") })
+    }
+
+    @Test
+    fun fastUniqueArtistsTreatsMultiArtistStringsAsFirstArtist() = runTest {
+        val joint = testTrack("1", artist = "X; Y")
+        val solo = testTrack("2", artist = "X")
+        val others = (3..6).map { testTrack("$it", artist = "Artist $it") }
+        val source = FakeAiLibrarySource(
+            tracks = listOf(joint, solo) + others,
+            vocab = AiVocabulary(genres = listOf("Rock")),
+            tags = mapOf(AiTagKind.Genre to "Rock" to listOf(joint, solo) + others),
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(genres = listOf("Rock")))),
+        )
+
+        val completed = eventsOf(engine, fastRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        val ids = completed.result.trackIds()
+        assertTrue(ids.contains("1") != ids.contains("2"), "X; Y and X share one artist key; only one may survive")
+        assertEquals(5, ids.size)
+    }
+
+    @Test
+    fun uniqueArtistsDoesNotCapBlankArtistTracksTogether() = runTest {
+        val blanks = (1..3).map { testTrack("$it", artist = "") }
+        val others = (4..7).map { testTrack("$it", artist = "Artist $it") }
+        val source = FakeAiLibrarySource(
+            tracks = blanks + others,
+            vocab = AiVocabulary(genres = listOf("Rock")),
+            tags = mapOf(AiTagKind.Genre to "Rock" to blanks + others),
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(genres = listOf("Rock")))),
+        )
+
+        val completed = eventsOf(engine, fastRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        val ids = completed.result.trackIds()
+        assertEquals(setOf("1", "2", "3", "4", "5", "6", "7"), ids.toSet(), "blank-artist tracks are never capped together")
+        assertTrue(completed.result.planLog.none { it.contains("Unique artists: kept 1 track per artist") })
+    }
+
+    @Test
+    fun uniqueArtistsStillRequiresMinimumFiveTracks() = runTest {
+        val tracks = listOf(
+            testTrack("1", artist = "A"),
+            testTrack("2", artist = "A"),
+            testTrack("3", artist = "A"),
+            testTrack("4", artist = "A"),
+            testTrack("5", artist = "A"),
+            testTrack("6", artist = "B"),
+        )
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6")))),
+        )
+
+        val failed = eventsOf(engine, deepRequestUnique()).filterIsInstance<AiPlaylistEvent.Failed>().single()
+        assertEquals(AiPlaylistError.Kind.TooFewTracks, failed.error.kind)
+    }
+
+    @Test
+    fun deepResultHasNoAdjacentSameArtistTracksWhenFeasible() = runTest {
+        val tracks = listOf(
+            testTrack("1", artist = "A"),
+            testTrack("2", artist = "A"),
+            testTrack("3", artist = "B"),
+            testTrack("4", artist = "B"),
+            testTrack("5", artist = "C"),
+            testTrack("6", artist = "D"),
+        )
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6")))),
+        )
+
+        val completed = eventsOf(engine, deepRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        val ids = completed.result.trackIds()
+        assertEquals(listOf("1", "3", "2", "4", "5", "6"), ids)
+        val keys = completed.result.tracks.map { artistKey(it) }
+        keys.zipWithNext().forEach { (a, b) -> assertTrue(a != b, "no adjacent same-artist tracks expected") }
+        assertTrue(completed.result.planLog.any { it.contains("Artist spread: 2 adjacent same-artist pairs before, 0 after") })
+    }
+
     // ---------------------------------------------------------------- regenerate
 
     @Test

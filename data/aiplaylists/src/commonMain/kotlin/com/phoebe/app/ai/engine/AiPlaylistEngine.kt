@@ -73,16 +73,17 @@ class AiPlaylistEngine(
                         return@flow
                     }
                     emitLog("Library: ${tracks.size} tracks")
-                    val messages = AiPrompts.deepMessages(tracks, source.vocabulary(), request.prompt, request.targetCount, request.previous)
+                    val messages = AiPrompts.deepMessages(tracks, source.vocabulary(), request.prompt, request.targetCount, request.previous, request.uniqueArtists)
                     val parsed = streamSelection(request, messages) { emit(it) }
-                    val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, ::record)
+                    val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, request.uniqueArtists, ::record)
+                    val spread = spreadAndLog(validated.tracks, ::emitLog)
                     emitLog("Selected ${validated.tracks.size} of ${tracks.size} library tracks")
                     emit(
                         completed(
                             AiPlaylistResult(
                                 title = validated.title,
                                 rationale = validated.rationale,
-                                tracks = validated.tracks,
+                                tracks = spread,
                                 mode = AiPlaylistMode.Deep,
                                 planLog = emptyList(),
                                 usage = parsed.usage,
@@ -119,16 +120,17 @@ class AiPlaylistEngine(
                     }
                     val capped = candidates.candidates.take(MaxCurateCandidates)
                     emitLog("Candidates: ${capped.size} tracks")
-                    val messages = AiPrompts.curateMessages(capped, request.prompt, request.targetCount, request.previous)
+                    val messages = AiPrompts.curateMessages(capped, request.prompt, request.targetCount, request.previous, request.uniqueArtists)
                     val parsed = streamSelection(request, messages) { emit(it) }
-                    val validated = validateSelection(parsed.selection, capped, request.targetCount, request.prompt, ::record)
+                    val validated = validateSelection(parsed.selection, capped, request.targetCount, request.prompt, request.uniqueArtists, ::record)
+                    val spread = spreadAndLog(validated.tracks, ::emitLog)
                     emitLog("Selected ${validated.tracks.size} of ${capped.size} candidates")
                     emit(
                         completed(
                             AiPlaylistResult(
                                 title = validated.title,
                                 rationale = validated.rationale,
-                                tracks = validated.tracks,
+                                tracks = spread,
                                 mode = AiPlaylistMode.Curate,
                                 planLog = emptyList(),
                                 usage = parsed.usage,
@@ -210,7 +212,7 @@ class AiPlaylistEngine(
     }
 
     private suspend fun completePlan(request: AiPlaylistRequest): LlmUsageAndText {
-        val messages = AiPrompts.fastPlanMessages(source.vocabulary(), request.prompt, request.targetCount, request.previous)
+        val messages = AiPrompts.fastPlanMessages(source.vocabulary(), request.prompt, request.targetCount, request.previous, request.uniqueArtists)
         return try {
             val completion = llm.complete(request.endpoint, messages, jsonObjectResponse = true)
             LlmUsageAndText(completion.content, completion.usage)
@@ -323,7 +325,7 @@ class AiPlaylistEngine(
             emitLog("Empty plan; fallback search '${request.prompt}': ${fallback.size} tracks")
             if (fallback.isEmpty()) return null
             val pool = dedupe(fallback).filter { passesFilters(it, isSeed = false, plan) }
-            return FastOutcome(applyArtistCap(pool, request.targetCount, perArtistCap = 3), pool.size)
+            return FastOutcome(capAndSpread(pool, request, emitLog), pool.size)
         }
 
         // Tag candidates ranked by number of matched tags, ties broken by a prompt-seeded shuffle.
@@ -346,7 +348,21 @@ class AiPlaylistEngine(
 
         val seedIds = seeds.map { it.id }.toSet()
         val pool = dedupe(ordered).filter { passesFilters(it, it.id in seedIds, plan) }
-        return FastOutcome(applyArtistCap(pool, request.targetCount, perArtistCap = 3), pool.size)
+        return FastOutcome(capAndSpread(pool, request, emitLog), pool.size)
+    }
+
+    /** Applies the per-artist cap (1 with uniqueArtists, else 3), then spreads artists. */
+    private suspend fun capAndSpread(
+        pool: List<Track>,
+        request: AiPlaylistRequest,
+        emitLog: suspend (String) -> Unit,
+    ): List<Track> {
+        val cap = if (request.uniqueArtists) 1 else 3
+        val capped = applyArtistCap(pool, request.targetCount, cap)
+        if (request.uniqueArtists && capped.droppedByCap > 0) {
+            emitLog("Unique artists: kept 1 track per artist (dropped ${capped.droppedByCap})")
+        }
+        return spreadAndLog(capped.tracks, emitLog)
     }
 
     private fun passesFilters(track: Track, isSeed: Boolean, plan: SanitizedFastPlan): Boolean {
@@ -359,18 +375,41 @@ class AiPlaylistEngine(
         return plan.avoidArtists.none { it.normalize() == artist }
     }
 
-    private fun applyArtistCap(tracks: List<Track>, targetCount: Int, perArtistCap: Int): List<Track> {
+    private fun applyArtistCap(
+        tracks: List<Track>,
+        targetCount: Int,
+        perArtistCap: Int,
+    ): CappedTracks {
         val counts = mutableMapOf<String, Int>()
-        val result = ArrayList<Track>(targetCount)
+        val capped = ArrayList<Track>(tracks.size)
+        var droppedByCap = 0
         for (track in tracks) {
-            if (result.size >= targetCount) break
-            val artist = track.artist.normalize()
+            val artist = artistKey(track)
+            if (artist.isEmpty()) {
+                capped += track
+                continue
+            }
             val count = (counts[artist] ?: 0)
-            if (count >= perArtistCap) continue
+            if (count >= perArtistCap) {
+                droppedByCap++
+                continue
+            }
             counts[artist] = count + 1
-            result += track
+            capped += track
         }
-        return result
+        return CappedTracks(capped.take(targetCount), droppedByCap)
+    }
+
+    /** Applies the deterministic artist spread and logs the adjacency improvement. */
+    private suspend fun spreadAndLog(
+        tracks: List<Track>,
+        emitLog: suspend (String) -> Unit,
+    ): List<Track> {
+        val before = ArtistSpread.adjacentSameArtistCount(tracks, ::artistKey)
+        val spread = ArtistSpread.spreadArtists(tracks, ::artistKey)
+        val after = ArtistSpread.adjacentSameArtistCount(spread, ::artistKey)
+        emitLog("Artist spread: $before adjacent same-artist pairs before, $after after")
+        return spread
     }
 
     private fun dedupe(tracks: List<Track>): List<Track> {
@@ -389,6 +428,7 @@ class AiPlaylistEngine(
         candidates: List<Track>,
         targetCount: Int,
         prompt: String,
+        uniqueArtists: Boolean,
         log: (String) -> Unit,
     ): ValidatedSelection {
         val byId = candidates.associateBy { it.id }
@@ -413,15 +453,28 @@ class AiPlaylistEngine(
         } else {
             log("LLM returned ${selection.items.size} ids, ${picked.size} valid, ${dropped.size} unknown dropped")
         }
-        // Hard per-artist cap of 5.
+        // Hard per-artist cap: 1 with uniqueArtists, else 5. Blank artist keys count
+        // as unique artists and are never capped together.
+        val perArtistCap = if (uniqueArtists) 1 else 5
         val counts = mutableMapOf<String, Int>()
         val capped = ArrayList<Track>(picked.size)
+        var droppedByCap = 0
         for (track in picked) {
-            val artist = track.artist.normalize()
+            val artist = artistKey(track)
+            if (artist.isEmpty()) {
+                capped += track
+                continue
+            }
             val count = (counts[artist] ?: 0)
-            if (count >= 5) continue
+            if (count >= perArtistCap) {
+                droppedByCap++
+                continue
+            }
             counts[artist] = count + 1
             capped += track
+        }
+        if (uniqueArtists && droppedByCap > 0) {
+            log("Unique artists: kept 1 track per artist (dropped $droppedByCap)")
         }
         val finalTracks = capped.take(targetCount)
         if (finalTracks.size < MinValidTracks) {
@@ -478,6 +531,8 @@ class AiPlaylistEngine(
     )
 
     private class FastOutcome(val tracks: List<Track>, val candidateCount: Int)
+
+    private class CappedTracks(val tracks: List<Track>, val droppedByCap: Int)
 
     /** Internal control-flow exception for engine-level validation failures. */
     private class EngineFailure(

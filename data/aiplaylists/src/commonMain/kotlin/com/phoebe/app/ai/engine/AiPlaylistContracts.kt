@@ -10,6 +10,8 @@ data class AiPlaylistRequest(
     val mode: AiPlaylistMode,
     val endpoint: LlmEndpoint,
     val targetCount: Int = 40,
+    /** When true the final playlist contains at most one track per artist. */
+    val uniqueArtists: Boolean = false,
     /** Set when the user regenerates with a modified prompt. */
     val previous: AiPlaylistResult? = null,
 )

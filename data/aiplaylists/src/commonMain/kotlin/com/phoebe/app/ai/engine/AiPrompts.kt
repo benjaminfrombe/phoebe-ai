@@ -19,9 +19,10 @@ object AiPrompts {
         prompt: String,
         targetCount: Int,
         previous: AiPlaylistResult? = null,
+        uniqueArtists: Boolean = false,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, selectionRules() + vocabularyBlock(vocabulary) + libraryBlock(tracks)),
-        LlmMessage(LlmRole.User, selectionUserBlock(prompt, targetCount, previous)),
+        LlmMessage(LlmRole.User, selectionUserBlock(prompt, targetCount, previous, uniqueArtists)),
     )
 
     fun curateMessages(
@@ -29,13 +30,14 @@ object AiPrompts {
         prompt: String,
         targetCount: Int,
         previous: AiPlaylistResult? = null,
+        uniqueArtists: Boolean = false,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, selectionRules()),
         LlmMessage(LlmRole.User, buildString {
             appendLine("Candidate tracks:")
             candidates.forEach { appendLine(candidateLine(it)) }
             appendLine()
-            append(selectionUserBlock(prompt, targetCount, previous))
+            append(selectionUserBlock(prompt, targetCount, previous, uniqueArtists))
         }),
     )
 
@@ -44,6 +46,7 @@ object AiPrompts {
         prompt: String,
         targetCount: Int,
         previous: AiPlaylistResult? = null,
+        uniqueArtists: Boolean = false,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, buildString {
             appendLine("You are a music playlist curator for a personal music library.")
@@ -59,13 +62,14 @@ object AiPrompts {
             appendLine("- maxDistance: similarity threshold, lower is more similar (0.15 to 0.6).")
             appendLine("- avoidArtists: artists to exclude, empty when not requested.")
             appendLine("Rules:")
+            appendLine("- Pick seeds from different artists and prefer variety. Never place two tracks by the same artist next to each other; spread artists evenly across the whole playlist so it does not feel like a various-artists dump, unless the user explicitly asks for a single artist.")
             appendLine("- Never invent genres, moods or styles that are not in the vocabulary lists.")
             appendLine("- The mood vocabulary uses descriptive names such as Relaxed, Calm/Peaceful, Gentle, Energetic, Exciting, Celebratory, Fun, Happy, Gloomy, Bittersweet, Cerebral, Atmospheric. Genres are coarse umbrella labels (for example Pop/Rock, R&B, Rap); prefer moods to express finer intent.")
             appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
             appendLine("- The playlist title must be short and written in the language of the user's prompt.")
             append(vocabularyBlock(vocabulary, maxEntries = 400))
         }),
-        LlmMessage(LlmRole.User, planUserBlock(prompt, targetCount, previous)),
+        LlmMessage(LlmRole.User, planUserBlock(prompt, targetCount, previous, uniqueArtists)),
     )
 
     private fun selectionRules(): String = buildString {
@@ -76,7 +80,8 @@ object AiPrompts {
         appendLine("Rules:")
         appendLine("- Use ONLY ids from the provided list. Never invent tracks or ids.")
         appendLine("- No duplicate tracks.")
-        appendLine("- Prefer artist variety: at most 3 tracks per artist, unless the user explicitly asks for one artist.")
+        appendLine("- Never place two tracks by the same artist next to each other; spread artists evenly across the whole playlist so it does not feel like a various-artists dump, unless the user explicitly asks for a single artist.")
+        appendLine("- Prefer artist variety: spread your picks across many artists instead of loading the playlist with many tracks from a single artist.")
         appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
         appendLine("- The playlist title must be short and written in the language of the user's prompt.")
     }
@@ -115,18 +120,34 @@ object AiPrompts {
         appendLine("Available styles: ${vocabulary.styles.take(maxEntries).joinToString(", ")}")
     }
 
-    private fun selectionUserBlock(prompt: String, targetCount: Int, previous: AiPlaylistResult?): String = buildString {
+    private fun selectionUserBlock(
+        prompt: String,
+        targetCount: Int,
+        previous: AiPlaylistResult?,
+        uniqueArtists: Boolean = false,
+    ): String = buildString {
         appendLine("Playlist request: $prompt")
         appendLine("Number of tracks: $targetCount")
+        if (uniqueArtists) {
+            appendLine("Use each artist at most once in the playlist.")
+        }
         previousContext(previous, prompt)?.let {
             appendLine()
             append(it)
         }
     }
 
-    private fun planUserBlock(prompt: String, targetCount: Int, previous: AiPlaylistResult?): String = buildString {
+    private fun planUserBlock(
+        prompt: String,
+        targetCount: Int,
+        previous: AiPlaylistResult?,
+        uniqueArtists: Boolean = false,
+    ): String = buildString {
         appendLine("Playlist request: $prompt")
         appendLine("Number of tracks: $targetCount")
+        if (uniqueArtists) {
+            appendLine("Use each artist at most once in the playlist. Seeds must all be by different artists.")
+        }
         previousContext(previous, prompt)?.let {
             appendLine()
             append(it)

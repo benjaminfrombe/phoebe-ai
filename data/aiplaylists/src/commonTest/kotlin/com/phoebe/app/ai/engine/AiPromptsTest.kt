@@ -30,7 +30,8 @@ class AiPromptsTest {
         assertTrue(system.contains("1\tSong One - Artist One (1999)"))
         assertTrue(system.contains("2\tSong Two - Artist Two"))
         assertFalse(system.contains("any prompt"), "system message must not contain the prompt")
-        assertTrue(system.contains("at most 3 tracks per artist"))
+        assertTrue(system.contains("Never place two tracks by the same artist next to each other"))
+        assertFalse(system.contains("at most 3 tracks per artist"))
         assertTrue(system.contains("Never invent tracks"))
     }
 
@@ -87,5 +88,46 @@ class AiPromptsTest {
         val a = AiPrompts.deepMessages(tracks, vocabulary, "prompt a", 40).first().content
         val b = AiPrompts.deepMessages(tracks, vocabulary, "prompt b", 20).first().content
         assertEquals(a, b)
+    }
+
+    // ------------------------------------------------- artist spread and unique artists
+
+    private val spreadSentence =
+        "Never place two tracks by the same artist next to each other; spread artists evenly " +
+            "across the whole playlist so it does not feel like a various-artists dump, unless " +
+            "the user explicitly asks for a single artist."
+
+    @Test
+    fun allThreeModesContainTheSpreadRule() {
+        assertTrue(AiPrompts.deepMessages(tracks, vocabulary, "p", 40)[0].content.contains(spreadSentence))
+        assertTrue(AiPrompts.curateMessages(tracks, "p", 40)[0].content.contains(spreadSentence))
+        assertTrue(AiPrompts.fastPlanMessages(vocabulary, "p", 40)[0].content.contains(spreadSentence))
+    }
+
+    @Test
+    fun uniqueRulePresentOnlyWhenUniqueArtistsIsTrue() {
+        val deepUser = AiPrompts.deepMessages(tracks, vocabulary, "p", 40, uniqueArtists = true)[1].content
+        assertTrue(deepUser.contains("Use each artist at most once in the playlist."))
+        val curateUser = AiPrompts.curateMessages(tracks, "p", 40, uniqueArtists = true)[1].content
+        assertTrue(curateUser.contains("Use each artist at most once in the playlist."))
+        val fastUser = AiPrompts.fastPlanMessages(vocabulary, "p", 40, uniqueArtists = true)[1].content
+        assertTrue(fastUser.contains("Use each artist at most once in the playlist."))
+        assertTrue(fastUser.contains("Seeds must all be by different artists."))
+
+        val deepDefault = AiPrompts.deepMessages(tracks, vocabulary, "p", 40)[1].content
+        assertFalse(deepDefault.contains("Use each artist at most once"))
+        val curateDefault = AiPrompts.curateMessages(tracks, "p", 40)[1].content
+        assertFalse(curateDefault.contains("Use each artist at most once"))
+        val fastDefault = AiPrompts.fastPlanMessages(vocabulary, "p", 40)[1].content
+        assertFalse(fastDefault.contains("Use each artist at most once"))
+        assertFalse(fastDefault.contains("Seeds must all be by different artists"))
+    }
+
+    @Test
+    fun deepStablePrefixIsIdenticalWithAndWithoutUniqueArtists() {
+        val with = AiPrompts.deepMessages(tracks, vocabulary, "p", 40, uniqueArtists = true)[0].content
+        val without = AiPrompts.deepMessages(tracks, vocabulary, "p", 40, uniqueArtists = false)[0].content
+        assertEquals(without, with, "deep system prefix must stay cacheable regardless of uniqueArtists")
+        assertFalse(with.contains("Use each artist at most once"))
     }
 }
