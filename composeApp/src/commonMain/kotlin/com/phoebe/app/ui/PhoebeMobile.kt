@@ -922,10 +922,12 @@ internal fun MobileBrowseShell(
                         catalog = catalog,
                         catalogRefreshing = catalogRefreshing,
                         searchQuery = searchQuery,
+                        aiPlaylistsEnabled = appSettings.aiPlaylists.enabled,
                     ),
                     actions = PlaylistsRouteActions(
                         onSearchQuery = onSearchQuery,
                         onPlaylist = onPlaylist,
+                        onCreateAiPlaylist = onAiPlaylists,
                     ),
                     modifier = Modifier.fillMaxSize(),
                     topBar = browseTopBar,

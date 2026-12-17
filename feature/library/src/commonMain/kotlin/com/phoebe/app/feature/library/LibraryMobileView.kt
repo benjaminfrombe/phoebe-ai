@@ -1597,6 +1597,8 @@ fun PlaylistsMobileView(
     searchQuery: String,
     onSearchQuery: (String) -> Unit,
     onPlaylist: (Playlist) -> Unit,
+    aiPlaylistsEnabled: Boolean = false,
+    onCreateAiPlaylist: () -> Unit = {},
     modifier: Modifier = Modifier,
     topBar: (@Composable () -> Unit)? = null,
 ) {
@@ -1675,6 +1677,17 @@ fun PlaylistsMobileView(
                         accent = false,
                         onClick = { playlistActions.onRequestCreatePlaylist(emptyList()) },
                     )
+                }
+                if (aiPlaylistsEnabled) {
+                    item(contentType = "create-ai") {
+                        MobilePlaylistRow(
+                            icon = PhoebeIcon.InterwovenArrows,
+                            title = "Create AI Playlist",
+                            subtitle = null,
+                            accent = false,
+                            onClick = onCreateAiPlaylist,
+                        )
+                    }
                 }
                 item(contentType = "create-smart") {
                     MobilePlaylistRow(

@@ -50,12 +50,14 @@ data class PlaylistsRouteState(
     val catalog: CatalogSnapshot = CatalogSnapshot(),
     val catalogRefreshing: Boolean,
     val searchQuery: String,
+    val aiPlaylistsEnabled: Boolean = false,
 )
 
 @Immutable
 class PlaylistsRouteActions(
     val onSearchQuery: (String) -> Unit,
     val onPlaylist: (Playlist) -> Unit,
+    val onCreateAiPlaylist: () -> Unit = {},
 )
 
 @Immutable
@@ -208,6 +210,8 @@ fun PlaylistsMobileRoute(
         searchQuery = state.searchQuery,
         onSearchQuery = actions.onSearchQuery,
         onPlaylist = actions.onPlaylist,
+        aiPlaylistsEnabled = state.aiPlaylistsEnabled,
+        onCreateAiPlaylist = actions.onCreateAiPlaylist,
         modifier = modifier,
         topBar = topBar,
     )
