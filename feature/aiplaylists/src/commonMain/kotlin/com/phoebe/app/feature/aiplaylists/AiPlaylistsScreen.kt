@@ -6,7 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -47,6 +52,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoebe.app.domain.AiPlaylistMode
@@ -59,23 +65,38 @@ import kotlin.time.Clock
 
 private val MaxContentWidth = 900.dp
 
+/** Mobile compact breakpoint, mirrors MixBuilderRoutes. */
+private val MobileCompactBreakpoint = 820.dp
+
 @Composable
 fun AiPlaylistsScreen(
     state: AiPlaylistsUiState,
     actions: AiPlaylistsActions,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.Center,
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val compact = maxWidth < MobileCompactBreakpoint
+        val contentPadding = if (compact) {
+            PaddingValues(
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,
+                bottom = bottomContentPadding + 18.dp,
+            )
+        } else {
+            PaddingValues(0.dp)
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
             Column(
                 Modifier
                     .widthIn(max = MaxContentWidth)
@@ -126,6 +147,7 @@ fun AiPlaylistsScreen(
                 }
                 Spacer(Modifier.height(32.dp))
             }
+        }
         }
     }
 }

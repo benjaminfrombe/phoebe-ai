@@ -1907,6 +1907,7 @@ private fun PhoebeRootStateHolder(
                         appState = state,
                         onBack = { navigator.pop() },
                         onOpenSettings = { navigator.openBrowse(BrowseSection.Settings) },
+                        bottomContentPadding = LocalMobileChromePadding.current.bottom,
                         modifier = Modifier.fillMaxSize(),
                     )
                     AppScreen.FavoritePlaylists -> FavoritePlaylistsMobileRoute(

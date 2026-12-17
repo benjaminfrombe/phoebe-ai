@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.phoebe.app.AppState
 import com.phoebe.app.feature.aiplaylists.AiPlaylistsActions
 import com.phoebe.app.feature.aiplaylists.AiPlaylistsScreen
@@ -14,6 +16,7 @@ fun AiPlaylistsRoute(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomContentPadding: Dp = 0.dp,
 ) {
     val state by appState.aiPlaylists.state.collectAsState()
     val controller = appState.aiPlaylists
@@ -32,5 +35,6 @@ fun AiPlaylistsRoute(
             onOpenSettings = onOpenSettings,
         ),
         modifier = modifier,
+        bottomContentPadding = bottomContentPadding,
     )
 }
