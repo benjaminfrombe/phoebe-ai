@@ -158,6 +158,9 @@ import kotlin.math.roundToInt
 import com.phoebe.app.AppState
 import com.phoebe.app.PendingDuplicatePlaylistAdd
 import com.phoebe.app.PlaybackSnackbarNotice
+import com.phoebe.app.ai.AiSmokeDriver
+import com.phoebe.app.ai.aiSmokeConfigText
+import com.phoebe.app.ai.parseAiSmokeConfig
 import com.phoebe.app.feature.auth.AuthWelcomeMobileRoute
 import com.phoebe.app.feature.auth.AuthWelcomeRouteActions
 import com.phoebe.app.feature.auth.AuthWelcomeRouteState
@@ -506,6 +509,23 @@ private fun PhoebeRootStateHolder(
     val missingRoute = routeResolution as? PhoebeRouteResolution.Missing
     val screen = (routeResolution as? PhoebeRouteResolution.Resolved)?.screen ?: AppScreen.Home
     val currentRoutes = navigator.routes
+    // T5c AI smoke: when launched with a smoke config (iOS launch argument `--phoebe-ai-smoke=`,
+    // desktop env PHOEBE_AI_SMOKE_CONFIG or -Dphoebe.aiSmokeConfig), drive the real AI Playlists
+    // flow end to end alongside the normal UI. No file reads and no coroutines when unset.
+    val aiSmokeConfig = remember { parseAiSmokeConfig(aiSmokeConfigText()) }
+    if (aiSmokeConfig != null) {
+        LaunchedEffect(state, navigator, aiSmokeConfig) {
+            AiSmokeDriver(
+                config = aiSmokeConfig,
+                sessionRepository = state.dependencies.sessionRepository,
+                configRepository = state.dependencies.aiPlaylistConfigRepository,
+                playlistService = state.dependencies.playlistService,
+                controller = state.aiPlaylists,
+                openAiScreen = { navigator.open(PhoebeRoute.AiPlaylists) },
+                savedPlaylist = { state.lastAiSmokeSavedPlaylist },
+            ).run()
+        }
+    }
     LaunchedEffect(session?.selectedServer?.id, session?.selectedLibrary?.key, screen) {
         if (screen != AppScreen.LibraryPicker) return@LaunchedEffect
         val currentSession = session ?: return@LaunchedEffect

@@ -163,7 +163,8 @@ data class EventsBackendHealthState(
 )
 
 class AppState(
-    private val dependencies: AppDependencies,
+    /** Internal (not private) so the AI smoke driver (T5c) can reach the repositories it needs. */
+    internal val dependencies: AppDependencies,
     private val scope: CoroutineScope,
     private val playbackScope: CoroutineScope = scope,
     private val closeDependenciesOnDispose: Boolean = true,
@@ -3954,12 +3955,18 @@ class AppState(
                 title = title,
                 initialTracks = tracks,
             )
-            result.playlist?.let { Result.success(it.title) }
-                ?: Result.failure(Exception(result.message ?: "Couldn't create playlist '$title'."))
+            result.playlist?.let {
+                // Captured for the AI smoke driver (T5c) so it can delete the test playlist again.
+                lastAiSmokeSavedPlaylist = it
+                Result.success(it.title)
+            } ?: Result.failure(Exception(result.message ?: "Couldn't create playlist '$title'."))
         },
         playTracks = { tracks -> playTracks(tracks) },
         clock = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     )
+
+    /** The playlist created by the most recent AI-playlists save; used only by the AI smoke cleanup. */
+    internal var lastAiSmokeSavedPlaylist: Playlist? = null
 
     fun startLastFmAuthorization(apiKey: String, sharedSecret: String) = scope.launch {
         mutableMessage.value = "Opening Last.fm authorization..."

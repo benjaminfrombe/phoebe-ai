@@ -123,6 +123,22 @@ class SessionRepository(
 
     suspend fun createPin(): PlexPin = plexClient.createPin()
 
+    /**
+     * Signs in a Plex session directly from an existing account token, skipping the PIN flow.
+     * Used by the AI smoke driver (T5c); reuses the same save path as the PIN completion.
+     */
+    suspend fun signInWithToken(token: String): Boolean {
+        val generation = sessionGeneration
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return false
+        val userName = runCatching { plexClient.userName(trimmed) }.getOrNull() ?: "Plex listener"
+        save(
+            PlexSession(token = trimmed, userName = userName, providerType = MediaProviderType.Plex),
+            expectedGeneration = generation,
+        )
+        return sessionGeneration == generation && mutableSession.value != null
+    }
+
     suspend fun completePin(pin: PlexPin): Boolean {
         val generation = sessionGeneration
         val token = plexClient.pollPin(pin.id) ?: return false

@@ -1,0 +1,212 @@
+package com.phoebe.app.ai
+
+import com.phoebe.app.data.PlaylistService
+import com.phoebe.app.data.SessionRepository
+import com.phoebe.app.domain.isPlex
+import com.phoebe.app.feature.aiplaylists.AiPlaylistSaveState
+import com.phoebe.app.feature.aiplaylists.AiPlaylistsPhase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+/**
+ * Drives the real AI Playlists flow end to end against a real Plex server and LLM endpoint
+ * (T5c). Runs as a coroutine alongside the normal app UI so the AI Playlists screen stays
+ * visible for screenshots. Marker lines are prefixed `PHOEBE_AI_SMOKE` and never contain the
+ * Plex token or the LLM API key.
+ */
+class AiSmokeDriver(
+    private val config: AiSmokeConfig,
+    private val sessionRepository: SessionRepository,
+    private val configRepository: AiPlaylistConfigRepository,
+    private val playlistService: PlaylistService,
+    private val controller: AiPlaylistsController,
+    private val openAiScreen: () -> Unit,
+    /** The playlist object captured from the most recent AI-playlists save (for cleanup). */
+    private val savedPlaylist: () -> com.phoebe.app.domain.Playlist?,
+    private val nowMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
+) {
+    suspend fun run() {
+        try {
+            runSignedIn()
+        } catch (failure: AiSmokeFailure) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=${singleLineSmokeValue(failure.message)}")
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=${singleLineSmokeValue(error.message ?: error.toString())}")
+        }
+    }
+
+    private suspend fun runSignedIn() {
+        signInAndSelectLibrary()
+        configureSettings()
+        openAiScreen()
+        sleep(ScreenSettleDelayMs)
+        val ready = generateAndWait()
+        if (ready == null) return
+        if (config.shouldSaveToPlex) {
+            saveAndCleanup(ready)
+        }
+        aiSmokeEmit("PHOEBE_AI_SMOKE_OK tracks=${ready.tracks.size}")
+    }
+
+    // ---- Step a: Plex sign-in and library selection ------------------------------------------
+
+    private suspend fun signInAndSelectLibrary() {
+        val session = sessionRepository.session.value
+        val sameToken = session != null && session.isPlex() && session.token == config.plexToken
+        val sameServer = sameToken && session?.selectedServer?.id == config.plexServerMachineId
+        val sameLibrary = sameServer && session?.selectedLibrary?.key == config.plexSectionId
+        if (sameLibrary) {
+            aiSmokeEmit(
+                "PHOEBE_AI_SMOKE_SIGNIN skipped server=${singleLineSmokeValue(session?.selectedServer?.name.orEmpty())} " +
+                    "library=${singleLineSmokeValue(session?.selectedLibrary?.title.orEmpty())}",
+            )
+            return
+        }
+        if (!sameToken) {
+            val signedIn = sessionRepository.signInWithToken(config.plexToken)
+            if (!signedIn) fail("plex sign-in with token failed")
+        }
+        val servers = sessionRepository.servers()
+        val server = servers.firstOrNull { it.id == config.plexServerMachineId }
+            ?: fail("server ${config.plexServerMachineId} not found (saw ${servers.size})")
+        if (!sameServer) sessionRepository.selectServer(server)
+        val activeServer = sessionRepository.session.value?.selectedServer ?: server
+        val libraries = sessionRepository.libraries(activeServer)
+        val library = libraries.firstOrNull { it.key == config.plexSectionId }
+            ?: fail("library section ${config.plexSectionId} not found (saw ${libraries.size})")
+        if (!sameLibrary) sessionRepository.selectLibrary(library)
+        aiSmokeEmit(
+            "PHOEBE_AI_SMOKE_SIGNIN server=${singleLineSmokeValue(server.name)} library=${singleLineSmokeValue(library.title)}",
+        )
+    }
+
+    // ---- Step b: AI settings ------------------------------------------------------------------
+
+    private suspend fun configureSettings() {
+        configRepository.setEnabled(true)
+        configRepository.setBaseUrl(config.llmBaseUrl)
+        configRepository.setModel(config.llmModel)
+        configRepository.setMode(config.aiMode)
+        val keySaved = configRepository.saveApiKey(config.llmApiKey)
+        if (!keySaved) fail("llm api key could not be stored in secure storage")
+        val deadline = nowMs() + SettingsTimeoutMs
+        while (nowMs() < deadline && !controller.state.value.configured) {
+            sleep(PollIntervalMs)
+        }
+        if (!controller.state.value.configured) fail("ai settings did not become configured in time")
+        aiSmokeEmit(
+            "PHOEBE_AI_SMOKE_CONFIG model=${singleLineSmokeValue(config.llmModel)} mode=${config.aiMode.name} " +
+                "endpoint=${singleLineSmokeValue(config.llmBaseUrl)}",
+        )
+    }
+
+    // ---- Step c + d: generate and wait --------------------------------------------------------
+
+    private suspend fun generateAndWait(): AiPlaylistsPhase.Ready? {
+        controller.onPromptChange(config.prompt)
+        controller.onModeChange(config.aiMode)
+        controller.generate()
+        val deadline = nowMs() + GenerationTimeoutMs
+        while (nowMs() < deadline) {
+            when (val phase = controller.state.value.phase) {
+                is AiPlaylistsPhase.Ready -> {
+                    aiSmokeEmit(
+                        "PHOEBE_AI_SMOKE_GENERATED tracks=${phase.tracks.size} elapsedMs=${phase.elapsedMs} " +
+                            "model=${singleLineSmokeValue(phase.modelLabel)} mode=${phase.mode.name} " +
+                            "title=${singleLineSmokeValue(phase.title)}",
+                    )
+                    return phase
+                }
+                is AiPlaylistsPhase.Failed -> {
+                    aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=${singleLineSmokeValue(phase.message)}")
+                    return null
+                }
+                else -> sleep(PollIntervalMs)
+            }
+        }
+        aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=generation-timeout timeoutMs=$GenerationTimeoutMs")
+        return null
+    }
+
+    // ---- Step e: save to Plex and delete the test playlist again ------------------------------
+
+    private suspend fun saveAndCleanup(ready: AiPlaylistsPhase.Ready) {
+        val title = "phoebe-ai test smoke ${smokeTimestamp(nowMs())}"
+        controller.saveToPlex(title)
+        var saved = false
+        val deadline = nowMs() + SaveTimeoutMs
+        while (nowMs() < deadline) {
+            val phase = controller.state.value.phase as? AiPlaylistsPhase.Ready ?: break
+            when (val saveState = phase.saveState) {
+                is AiPlaylistSaveState.Saved -> {
+                    saved = true
+                    break
+                }
+                is AiPlaylistSaveState.Failed -> {
+                    aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=save-failed detail=${singleLineSmokeValue(saveState.message)}")
+                    break
+                }
+                else -> sleep(PollIntervalMs)
+            }
+        }
+        if (!saved) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_CLEANUP deleted=false")
+            return
+        }
+        aiSmokeEmit("PHOEBE_AI_SMOKE_SAVED title=${singleLineSmokeValue(title)}")
+        val playlist = savedPlaylist()
+        var deleted = false
+        if (playlist != null) {
+            val message = playlistService.deletePlaylist(sessionRepository.session.value, playlist)
+            deleted = message.startsWith("Deleted ")
+        }
+        aiSmokeEmit("PHOEBE_AI_SMOKE_CLEANUP deleted=$deleted")
+    }
+
+    private fun fail(message: String): Nothing = throw AiSmokeFailure(message)
+
+    private class AiSmokeFailure(override val message: String) : Exception(message)
+
+    private companion object {
+        const val PollIntervalMs = 250L
+        const val ScreenSettleDelayMs = 1_000L
+        const val SettingsTimeoutMs = 15_000L
+        const val GenerationTimeoutMs = 300_000L
+        const val SaveTimeoutMs = 60_000L
+    }
+}
+
+/** UTC wall-clock timestamp `yyyyMMdd-HHmm` for the throwaway smoke playlist title. */
+internal fun smokeTimestamp(epochMs: Long): String {
+    val totalMinutes = epochMs / 60_000L
+    val minutesOfDay = (totalMinutes % MinutesPerDay).toInt()
+    val days = totalMinutes / MinutesPerDay
+    val (year, month, day) = civilFromDays(days)
+    val hour = minutesOfDay / 60
+    val minute = minutesOfDay % 60
+    return year.toString().padStart(4, '0') +
+        month.toString().padStart(2, '0') +
+        day.toString().padStart(2, '0') +
+        "-" +
+        hour.toString().padStart(2, '0') +
+        minute.toString().padStart(2, '0')
+}
+
+/** Days-from-epoch to civil date (Howard Hinnant's algorithm, UTC). */
+private fun civilFromDays(days: Long): Triple<Int, Int, Int> {
+    val z = days + 719_468L
+    val era = (if (z >= 0) z else z - 146_096L) / 146_097L
+    val doe = z - era * 146_097L
+    val yoe = (doe - doe / 1_460L + doe / 36_524L - doe / 146_096L) / 365L
+    val y = yoe + era * 400L
+    val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+    val mp = (5L * doy + 2L) / 153L
+    val d = doy - (153L * mp + 2L) / 5L + 1L
+    val m = if (mp < 10L) mp + 3L else mp - 9L
+    return Triple(((y + if (m <= 2L) 1L else 0L)).toInt(), m.toInt(), d.toInt())
+}
+
+private const val MinutesPerDay = 24L * 60L
