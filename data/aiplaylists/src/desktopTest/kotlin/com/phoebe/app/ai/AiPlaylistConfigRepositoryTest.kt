@@ -253,6 +253,19 @@ class AiPlaylistConfigRepositoryTest {
     }
 
     @Test
+    fun uniqueArtistsPersistsThroughSettingsRepository() = runTest {
+        val (repo, settingsRepository, _) = fixture()
+
+        repo.setUniqueArtists(true)
+        assertTrue(repo.currentSettings().uniqueArtists)
+        assertTrue(settingsRepository.settings.value.aiPlaylists.uniqueArtists)
+
+        repo.setUniqueArtists(false)
+        assertFalse(repo.currentSettings().uniqueArtists)
+        assertFalse(settingsRepository.settings.value.aiPlaylists.uniqueArtists)
+    }
+
+    @Test
     fun settingsFlowEmitsAiPlaylistSettings() = runTest {
         val (repo, _) = fixture()
 

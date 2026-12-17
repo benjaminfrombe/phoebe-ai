@@ -72,6 +72,10 @@ class AiPlaylistConfigRepository(
         appSettingsRepository.updateAiPlaylistSettings { it.copy(targetTrackCount = count) }
     }
 
+    suspend fun setUniqueArtists(enabled: Boolean) {
+        appSettingsRepository.updateAiPlaylistSettings { it.copy(uniqueArtists = enabled) }
+    }
+
     /**
      * Stores the key in secure storage and sets `apiKeyConfigured = true`. When the secure store
      * write fails (or storage is unavailable) the key is kept in memory for the current app

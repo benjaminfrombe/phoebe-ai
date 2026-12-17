@@ -112,6 +112,7 @@ class AiSmokeDriver(
     private suspend fun generateAndWait(): AiPlaylistsPhase.Ready? {
         controller.onPromptChange(config.prompt)
         controller.onModeChange(config.aiMode)
+        controller.onUniqueArtistsChange(config.wantsUniqueArtists)
         controller.generate()
         val deadline = nowMs() + GenerationTimeoutMs
         while (nowMs() < deadline) {
@@ -120,7 +121,8 @@ class AiSmokeDriver(
                     aiSmokeEmit(
                         "PHOEBE_AI_SMOKE_GENERATED tracks=${phase.tracks.size} elapsedMs=${phase.elapsedMs} " +
                             "model=${singleLineSmokeValue(phase.modelLabel)} mode=${phase.mode.name} " +
-                            "title=${singleLineSmokeValue(phase.title)}",
+                            "title=${singleLineSmokeValue(phase.title)} " +
+                            artistStatsMarker(phase),
                     )
                     return phase
                 }
@@ -177,6 +179,22 @@ class AiSmokeDriver(
     }
 
     private fun fail(message: String): Nothing = throw AiSmokeFailure(message)
+
+    /**
+     * Artist-diversity stats over the primary artist of each track (artist split on ';',
+     * first part, trimmed, lowercased): distinct count, max tracks per artist and the number
+     * of adjacent track pairs sharing the same artist.
+     */
+    private fun artistStatsMarker(ready: AiPlaylistsPhase.Ready): String {
+        val primaryArtists = ready.tracks.map { track ->
+            track.artist.split(";").firstOrNull()?.trim()?.lowercase().orEmpty()
+        }
+        val perArtist = primaryArtists.groupingBy { it }.eachCount()
+        val maxPerArtist = perArtist.values.maxOrNull() ?: 0
+        val adjacentSameArtist = primaryArtists.zipWithNext().count { (a, b) -> a == b }
+        return "uniqueArtists=${config.wantsUniqueArtists} distinctArtists=${perArtist.size} " +
+            "maxPerArtist=$maxPerArtist adjacentSameArtist=$adjacentSameArtist"
+    }
 
     private class AiSmokeFailure(override val message: String) : Exception(message)
 

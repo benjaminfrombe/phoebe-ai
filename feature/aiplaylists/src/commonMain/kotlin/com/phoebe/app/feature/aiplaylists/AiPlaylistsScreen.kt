@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -427,6 +429,36 @@ private fun PromptComposer(
                 }
             },
         )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .testTag("ai-unique-artists")
+                .clickable { actions.onUniqueArtistsChange(!state.uniqueArtists) }
+                .padding(top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Checkbox(
+                checked = state.uniqueArtists,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = PhoebeUi.accentLight,
+                    uncheckedColor = PhoebeUi.mutedText,
+                ),
+            )
+            Column {
+                Text(
+                    "Unique artists",
+                    color = PhoebeUi.primaryText,
+                    fontSize = 13.sp,
+                )
+                Text(
+                    "One track per artist",
+                    color = PhoebeUi.mutedText,
+                    fontSize = 11.sp,
+                )
+            }
+        }
         if (state.examplePrompts.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             FlowRow(

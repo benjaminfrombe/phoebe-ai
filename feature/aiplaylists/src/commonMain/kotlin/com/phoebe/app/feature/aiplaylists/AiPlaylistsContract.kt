@@ -52,6 +52,7 @@ data class AiPlaylistsUiState(
     val examplePrompts: List<String> = DefaultExamplePrompts,
     val mode: AiPlaylistMode = AiPlaylistMode.Curate,
     val deepModeAvailable: Boolean = true,
+    val uniqueArtists: Boolean = false,
     val phase: AiPlaylistsPhase = AiPlaylistsPhase.Idle,
 ) {
     val canRegenerate: Boolean get() = phase is AiPlaylistsPhase.Ready || phase is AiPlaylistsPhase.Failed
@@ -69,6 +70,7 @@ data class AiPlaylistsUiState(
 class AiPlaylistsActions(
     val onPromptChange: (String) -> Unit = {},
     val onModeChange: (AiPlaylistMode) -> Unit = {},
+    val onUniqueArtistsChange: (Boolean) -> Unit = {},
     val onGenerate: () -> Unit = {},
     val onCancel: () -> Unit = {},
     /** Regenerate using the current prompt as a modification of the previous result. */

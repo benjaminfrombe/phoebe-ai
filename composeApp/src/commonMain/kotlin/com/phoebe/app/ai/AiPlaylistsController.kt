@@ -36,6 +36,7 @@ class AiPlaylistsController(
     private val trackCountProvider: () -> Int?,
     private val savePlaylist: suspend (title: String, tracks: List<Track>) -> Result<String>,
     private val playTracks: (List<Track>) -> Unit,
+    private val persistUniqueArtists: suspend (Boolean) -> Unit = {},
     private val clock: () -> Long,
 ) {
     private val mutableState = MutableStateFlow(AiPlaylistsUiState())
@@ -44,6 +45,7 @@ class AiPlaylistsController(
     val actions: AiPlaylistsActions = AiPlaylistsActions(
         onPromptChange = ::onPromptChange,
         onModeChange = ::onModeChange,
+        onUniqueArtistsChange = ::onUniqueArtistsChange,
         onGenerate = ::generate,
         onCancel = ::cancel,
         onRegenerate = ::regenerate,
@@ -71,6 +73,7 @@ class AiPlaylistsController(
                     enabled = settingsValue.enabled,
                     configured = settingsValue.isReady,
                     mode = mode,
+                    uniqueArtists = settingsValue.uniqueArtists,
                     deepModeAvailable = deepModeAvailable(),
                 )
             }
@@ -85,6 +88,12 @@ class AiPlaylistsController(
     fun onModeChange(mode: AiPlaylistMode) {
         modeOverridden = true
         mutableState.update { it.copy(mode = mode) }
+    }
+
+    /** Updates the UI state immediately and persists the setting. */
+    fun onUniqueArtistsChange(enabled: Boolean) {
+        mutableState.update { it.copy(uniqueArtists = enabled) }
+        scope.launch { persistUniqueArtists(enabled) }
     }
 
     fun generate() {
@@ -178,6 +187,7 @@ class AiPlaylistsController(
                 mode = mutableState.value.mode,
                 endpoint = endpoint,
                 targetCount = currentTargetCount,
+                uniqueArtists = mutableState.value.uniqueArtists,
                 previous = previous,
             )
             try {

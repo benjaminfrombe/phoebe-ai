@@ -368,6 +368,35 @@ class AppSettingsRepositoryDesktopTest {
     }
 
     @Test
+    fun aiPlaylistsOldJsonWithoutUniqueArtistsDefaultsToFalseAndNormalizes() = runTest {
+        val (db, d) = newInMemoryPhoebeDatabase()
+        driver = d
+
+        // A row written before the uniqueArtists field existed: the JSON has no
+        // uniqueArtists key, so decoding must fall back to the default (false).
+        AppSettingsRepository(db).setAiPlaylistSettings(AiPlaylistSettings(enabled = true))
+        d.execute(
+            identifier = null,
+            sql = "UPDATE AppSettingsRow SET aiPlaylistSettings = " +
+                "'{\"enabled\":true,\"baseUrl\":\"https://llm.example.test/v1\",\"model\":\"test-model\"," +
+                "\"mode\":\"Deep\",\"apiKeyConfigured\":true,\"targetTrackCount\":55}'",
+            parameters = 0,
+        )
+        val restored = AppSettingsRepository(db).apply { restore() }
+        val ai = restored.settings.value.aiPlaylists
+        assertFalse(ai.uniqueArtists)
+        assertTrue(ai.enabled)
+        assertEquals(55, ai.targetTrackCount)
+
+        // A later save (even one that does not touch the flag) keeps the field in the JSON.
+        restored.updateAiPlaylistSettings { it.copy(uniqueArtists = true) }
+        val reloaded = AppSettingsRepository(db).apply { restore() }.settings.value.aiPlaylists
+        assertTrue(reloaded.uniqueArtists)
+        assertEquals("https://llm.example.test/v1", reloaded.baseUrl)
+        assertEquals(55, reloaded.targetTrackCount)
+    }
+
+    @Test
     fun listenBrainzDisconnectDeletesCredentialAndSettings() = runTest {
         val (db, d) = newInMemoryPhoebeDatabase()
         driver = d

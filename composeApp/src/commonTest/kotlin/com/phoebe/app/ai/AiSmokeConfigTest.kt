@@ -3,6 +3,7 @@ package com.phoebe.app.ai
 import com.phoebe.app.domain.AiPlaylistMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -35,6 +36,7 @@ class AiSmokeConfigTest {
         assertEquals("slow grooves", config.prompt)
         assertEquals(AiPlaylistMode.Deep, config.aiMode)
         assertEquals(false, config.shouldSaveToPlex)
+        assertFalse(config.wantsUniqueArtists)
     }
 
     @Test
@@ -55,6 +57,22 @@ class AiSmokeConfigTest {
         assertNotNull(config)
         assertEquals(AiPlaylistMode.Curate, config.aiMode)
         assertTrue(config.shouldSaveToPlex)
+        assertFalse(config.wantsUniqueArtists)
+    }
+
+    @Test
+    fun uniqueArtistsParsesTrueAndFalse() {
+        val on = parseAiSmokeConfig(validJson(uniqueArtists = "true"))
+        assertNotNull(on)
+        assertTrue(on.wantsUniqueArtists)
+
+        val off = parseAiSmokeConfig(validJson(uniqueArtists = "false"))
+        assertNotNull(off)
+        assertFalse(off.wantsUniqueArtists)
+
+        val bogus = parseAiSmokeConfig(validJson(uniqueArtists = "yes"))
+        assertNotNull(bogus)
+        assertFalse(bogus.wantsUniqueArtists)
     }
 
     @Test
@@ -83,6 +101,7 @@ class AiSmokeConfigTest {
         plexToken: String = "token-abc",
         mode: String = "Curate",
         prompt: String? = "slow grooves",
+        uniqueArtists: String? = null,
     ): String = """
         {
           "plexToken": "$plexToken",
@@ -91,7 +110,7 @@ class AiSmokeConfigTest {
           "llmBaseUrl": "https://llm.example.invalid/v1",
           "llmApiKey": "key-abc",
           "llmModel": "test-model"${if (prompt != null) ",\n  \"prompt\": \"$prompt\"" else ""},
-          "mode": "$mode"
+          "mode": "$mode"${if (uniqueArtists != null) ",\n  \"uniqueArtists\": \"$uniqueArtists\"" else ""}
         }
     """.trimIndent()
 }

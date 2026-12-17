@@ -3917,6 +3917,10 @@ class AppState(
         dependencies.aiPlaylistConfigRepository.setTargetTrackCount(count)
     }
 
+    fun setAiPlaylistUniqueArtists(enabled: Boolean) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setUniqueArtists(enabled)
+    }
+
     fun saveAiPlaylistApiKey(key: String) = scope.launch {
         mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Idle
         when (val result = dependencies.aiPlaylistConfigRepository.saveApiKey(key)) {
@@ -3970,6 +3974,9 @@ class AppState(
         },
         playTracks = { tracks ->
             playTracks(tracks.map { it.toCatalogIdentity(MediaProviderType.Plex.catalogPrefix) })
+        },
+        persistUniqueArtists = { enabled ->
+            dependencies.aiPlaylistConfigRepository.setUniqueArtists(enabled)
         },
         clock = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     )

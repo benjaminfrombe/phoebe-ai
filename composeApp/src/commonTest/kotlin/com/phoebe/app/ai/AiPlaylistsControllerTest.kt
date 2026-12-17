@@ -59,6 +59,7 @@ class AiPlaylistsControllerTest {
         val requests: MutableList<AiPlaylistRequest>,
         val savedTitles: MutableList<String>,
         val playedTracks: MutableList<List<Track>>,
+        val persistedUniqueArtists: MutableList<Boolean>,
         val controller: AiPlaylistsController,
         val settings: MutableStateFlow<AiPlaylistSettings>,
         val saveGate: CompletableDeferred<Unit>,
@@ -74,6 +75,7 @@ class AiPlaylistsControllerTest {
         val requests = mutableListOf<AiPlaylistRequest>()
         val savedTitles = mutableListOf<String>()
         val playedTracks = mutableListOf<List<Track>>()
+        val persistedUniqueArtists = mutableListOf<Boolean>()
         val settings = MutableStateFlow(
             AiPlaylistSettings(enabled = true, baseUrl = "https://llm.example", model = "m", apiKeyConfigured = true),
         )
@@ -99,10 +101,11 @@ class AiPlaylistsControllerTest {
                 Result.success("Saved: $title")
             },
             playTracks = { playedTracks.add(it) },
+            persistUniqueArtists = { persistedUniqueArtists.add(it) },
             clock = { 1_000L },
         )
         advanceUntilIdle()
-        return Harness(this, requests, savedTitles, playedTracks, controller, settings, saveGate, completed)
+        return Harness(this, requests, savedTitles, playedTracks, persistedUniqueArtists, controller, settings, saveGate, completed)
     }
 
     @Test
@@ -368,6 +371,36 @@ class AiPlaylistsControllerTest {
         val request = harness.requests.single()
         assertEquals(AiPlaylistMode.Fast, request.mode)
         assertEquals(25, request.targetCount)
+    }
+
+    @Test
+    fun uniqueArtistsTogglePersistsAndNextRequestCarriesFlag() = runTest(StandardTestDispatcher()) {
+        val harness = harness()
+        harness.controller.onUniqueArtistsChange(true)
+        advanceUntilIdle()
+        assertEquals(listOf(true), harness.persistedUniqueArtists)
+        assertEquals(true, harness.controller.state.value.uniqueArtists)
+
+        harness.controller.onPromptChange("chill")
+        harness.controller.generate()
+        advanceUntilIdle()
+        assertEquals(true, harness.requests.single().uniqueArtists)
+
+        harness.controller.onUniqueArtistsChange(false)
+        harness.controller.regenerate()
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), harness.persistedUniqueArtists)
+        assertEquals(false, harness.requests[1].uniqueArtists)
+    }
+
+    @Test
+    fun uniqueArtistsFollowsSettingsFlow() = runTest(StandardTestDispatcher()) {
+        val harness = harness()
+        assertEquals(false, harness.controller.state.value.uniqueArtists)
+
+        harness.settings.value = harness.settings.value.copy(uniqueArtists = true)
+        advanceUntilIdle()
+        assertEquals(true, harness.controller.state.value.uniqueArtists)
     }
 
     @Test

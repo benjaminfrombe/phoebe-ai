@@ -24,6 +24,8 @@ data class AiSmokeConfig(
     val mode: String = "Curate",
     /** "true" / "false"; when true the generated playlist is saved to Plex and deleted again. */
     val saveToPlex: String = "true",
+    /** "true" / "false"; when true the playlist uses at most one track per artist. */
+    val uniqueArtists: String = "false",
 ) {
     val aiMode: AiPlaylistMode
         get() = AiPlaylistMode.entries.firstOrNull { it.name.equals(mode.trim(), ignoreCase = true) }
@@ -31,6 +33,9 @@ data class AiSmokeConfig(
 
     val shouldSaveToPlex: Boolean
         get() = saveToPlex.trim().equals("true", ignoreCase = true)
+
+    val wantsUniqueArtists: Boolean
+        get() = uniqueArtists.trim().equals("true", ignoreCase = true)
 
     /** Null when the required fields are present; a short reason otherwise. */
     fun missingRequiredField(): String? = when {

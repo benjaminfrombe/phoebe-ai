@@ -14,6 +14,8 @@ data class AiPlaylistSettings(
     /** True when an API key is stored in SecureCredentialStore (the key itself is never stored here). */
     val apiKeyConfigured: Boolean = false,
     val targetTrackCount: Int = DefaultTargetTrackCount,
+    /** When true the generated playlist contains at most one track per artist. */
+    val uniqueArtists: Boolean = false,
 ) {
     fun normalized(): AiPlaylistSettings = copy(
         baseUrl = baseUrl.trim().trimEnd('/'),
