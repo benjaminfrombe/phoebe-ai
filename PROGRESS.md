@@ -8,7 +8,7 @@ No secrets, tokens or personal server URLs in this file or anywhere in the repo.
 
 ## Current phase
 
-Original Definition of DONE completed (2dd8fbc1). Follow-up feature requests 2026-12-17 (T10) done and verified (809c9247..6e0c972f): Create AI Playlist row on the Playlists page, Unique artists checkbox (persisted), artist spread in all modes (prompt rule + deterministic greedy reorder), "Create AI playlist based on this song" in track menus and the player.
+Original Definition of DONE completed (2dd8fbc1). Follow-up feature requests 2026-12-17 (T10) done and verified (809c9247..6e0c972f), plus T11 (d13f301e): Curate with Unique artists fills the requested track count. Create AI Playlist row on the Playlists page, Unique artists checkbox (persisted), artist spread in all modes (prompt rule + deterministic greedy reorder), "Create AI playlist based on this song" in track menus and the player.
 
 ## Definition of DONE (checklist)
 
@@ -26,7 +26,7 @@ Original Definition of DONE completed (2dd8fbc1). Follow-up feature requests 202
 
 ## Exact next step
 
-None. Possible follow-up (Benjamin to decide): with Unique artists on, Curate can return a short playlist when the candidate pool holds few artists (smoke A1: 8 tracks); widen the candidate pool per artist when uniqueArtists is set.
+Install HEAD on Benjamin's iPhone (approved) and the iOS simulator.
 
 ## Repo map (relevant parts)
 
@@ -101,6 +101,7 @@ None. Possible follow-up (Benjamin to decide): with Unique artists on, Curate ca
 | T10c | "Create AI Playlist" row between Create Playlist and Create Smart Playlist on the Playlists page, gated on the feature flag (mobile Playlists page; desktop keeps the sidebar entry) | Qwen4 impl | done (1dd6efc8) |
 | T10d | "Create AI playlist based on this song" in every track overflow menu (gated), opens AI Playlists with a pre-filled prompt "more songs like '<title>' by <artist>" (`LocalAiPlaylistSeedActions` + `AiPlaylistsController.startFromSeed`, resets to Idle, does not auto-generate); TrackActionMenu + search menu | GLM impl | done (c3b1508a) |
 | T10f | Smoke hook: `seedFromTrack` step through the real menu seed path; desktop run task honors `PHOEBE_STORAGE_ROOT` so a smoke instance can run beside a normal one | GLM tester | done (6e0c972f) |
+| T11 | Curate + Unique artists: retriever caps 2 per artist and widens the pool (tag-artist expansion, up to 12 extra nearest calls, keyword search, seeded shuffle last) to 2x target distinct artists; engine backfills a short unique selection from unused candidates; prompt asks for exactly N tracks by N artists | GLM impl | done (d13f301e) |
 | T10e | Player view: subtle AI icon button for the current track, same pre-fill flow (gated, hidden for radio); desktop next to Like, mobile full-player utility row | GLM impl | done (750c17fb) |
 
 ## Test evidence
@@ -132,6 +133,10 @@ T10 (HEAD 750c17fb / 6e0c972f):
 | Smoke A1 Curate, unique on | 8 tracks, distinctArtists 8, maxPerArtist 1, adjacentSameArtist 0, saved + deleted |
 | Smoke A2 Curate, unique off | 36 tracks, distinctArtists 10, maxPerArtist 5, adjacentSameArtist 0 |
 | Smoke A3 Fast, unique on | 40 tracks, distinctArtists 40, maxPerArtist 1, adjacentSameArtist 0 |
+| T11 smoke S1 Curate road trip, unique on | 40 tracks, 40 distinct artists, adjacentSameArtist 0, saved + deleted (was 8 tracks); candidates 93 distinct artists, 5 tracks backfilled |
+| T11 smoke S2 Curate dinner jazz, unique on | 40 tracks, 40 distinct artists, adjacentSameArtist 0 |
+| T11 smoke S3 Curate road trip, unique off | 38 tracks, 11 distinct artists, adjacentSameArtist 0 (unchanged behavior) |
+| `:data:aiplaylists:desktopTest` (T11) | 136 run / 0 failed; real-server engine + LLM tests 4/4 |
 | Smoke B seed from song | seed "more songs like 'I Bet You Look Good On The Dancefloor' by Arctic Monkeys" reached the AI screen (Idle), generation 25 tracks, adjacentSameArtist 0, saved + deleted; screenshots build-logs/screenshots/T10-seed-*.png |
 
 ## Model evaluation (T8, 2026-12-17, library of 7,233 tracks)
@@ -159,7 +164,7 @@ BPM prompt: all models degraded gracefully (no failure, rationale states BPM is 
 - Library tags: only about 20% of tracks carry a genre (mostly artist level), 0 styles; quality follows tag coverage.
 - Deep mode token cost (about 136k prompt tokens per run on a 7k library); prompt caching depends on the endpoint.
 - Curate/fast quality is bounded by what is in the library (e.g. a "90s hip hop party" on a library with little hip hop falls back to related genres; the rationale says so).
-- Unique artists in Curate is bounded by the number of distinct artists in the candidate pool (smoke A1: 8 tracks for a broad indie-rock prompt); Fast mode is not affected (40 distinct artists).
+- Unique artists in Curate: when the LLM picks fewer than N distinct artists, the rest is backfilled from retrieval-ranked candidates (relevant, but not hand-picked by the LLM).
 - If the secure store cannot write, the API key lasts for the session only; after a restart Settings still shows the key flag as configured until it is re-entered (generation then asks to set up the endpoint).
 
 ## Open points for Benjamin
@@ -173,6 +178,7 @@ BPM prompt: all models degraded gracefully (no failure, rationale states BPM is 
 
 ## Log
 
+- 2026-12-17: T11 Curate + Unique artists fix (8 -> 40 tracks on the real library).
 - 2026-12-17: T10 done: Create AI Playlist row, Unique artists (persisted), artist spread in all modes, seed-from-song in track menus and the player; full gates and four real-server smokes green; Benjamin's desktop app restarted on the new build.
 - 2026-12-17: Final gate and iOS/desktop smoke green; Keychain errSecParam fixed; PROGRESS final.
 - 2026-12-17: Smoke tests against the real server found three real bugs (bare ids rejected on save, iOS Keychain errSecParam, iOS title under status bar) and one test-build regression (projectM search path); all fixed.
