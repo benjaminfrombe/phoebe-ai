@@ -100,6 +100,7 @@ private val SecureCredentialKey.account: String
         SecureCredentialKey.LastFmSessionKey -> "lastFmSessionKey"
         SecureCredentialKey.RemoteControlPairedDevices -> "remoteControlPairedDevices"
         SecureCredentialKey.RemoteControlClientSecrets -> "remoteControlClientSecrets"
+        SecureCredentialKey.AiPlaylistApiKey -> "aiPlaylistApiKey"
     }
 
 @Suppress("UNCHECKED_CAST")

@@ -70,6 +70,7 @@ private val SecureCredentialKey.webStorageName: String
         SecureCredentialKey.LastFmSessionKey -> "lastfm-session-key"
         SecureCredentialKey.RemoteControlPairedDevices -> "remote-control-paired-devices"
         SecureCredentialKey.RemoteControlClientSecrets -> "remote-control-client-secrets"
+        SecureCredentialKey.AiPlaylistApiKey -> "ai_playlist_api_key"
     }
 
 private const val WebCredentialAvailabilityPersistent = "persistent"

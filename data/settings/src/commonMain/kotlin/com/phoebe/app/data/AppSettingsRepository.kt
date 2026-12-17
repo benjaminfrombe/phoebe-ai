@@ -3,6 +3,7 @@ package com.phoebe.app.data
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import com.phoebe.app.db.PhoebeDatabase
 import com.phoebe.app.domain.AppSettings
+import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.domain.AudioProcessingSettings
 import com.phoebe.app.domain.DownloadPolicySettings
 import com.phoebe.app.domain.EqualizerProfile
@@ -196,9 +197,21 @@ class AppSettingsRepository(
         }
     }
 
+    suspend fun setAiPlaylistSettings(settings: AiPlaylistSettings) {
+        updateAndSave { current ->
+            current.copy(aiPlaylists = settings.normalized())
+        }
+    }
+
     suspend fun updateListenBrainzSettings(transform: (ListenBrainzSettings) -> ListenBrainzSettings) {
         updateAndSave { current ->
             current.copy(listenBrainz = transform(current.listenBrainz).normalized())
+        }
+    }
+
+    suspend fun updateAiPlaylistSettings(transform: (AiPlaylistSettings) -> AiPlaylistSettings) {
+        updateAndSave { current ->
+            current.copy(aiPlaylists = transform(current.aiPlaylists).normalized())
         }
     }
 
@@ -253,6 +266,7 @@ class AppSettingsRepository(
                         streamingPolicySettings = json.encodeToString(persisted.streamingPolicy),
                         audioProcessingSettings = json.encodeToString(persisted.audioProcessing),
                         eventSettings = json.encodeToString(persisted.events),
+                        aiPlaylistSettings = json.encodeToString(persisted.aiPlaylists),
                         remoteControlHostEnabled = persisted.remoteControlHostEnabled.toDb(),
                         remoteControlHostName = persisted.remoteControlHostName,
                     )
@@ -286,6 +300,7 @@ class AppSettingsRepository(
             streamingPolicy = decodeStreamingPolicySettings(streamingPolicySettings),
             audioProcessing = decodeAudioProcessingSettings(audioProcessingSettings),
             events = decodeEventSettings(eventSettings),
+            aiPlaylists = decodeAiPlaylistSettings(aiPlaylistSettings),
             remoteControlHostEnabled = remoteControlHostEnabled.toBool(),
             remoteControlHostName = remoteControlHostName,
         ).normalized()
@@ -352,6 +367,15 @@ class AppSettingsRepository(
             json.decodeFromString<EventSettings>(value).normalized()
         } catch (_: Exception) {
             EventSettings()
+        }
+
+    private fun decodeAiPlaylistSettings(value: String): AiPlaylistSettings =
+        try {
+            json.decodeFromString<AiPlaylistSettings>(value).normalized()
+        } catch (_: SerializationException) {
+            AiPlaylistSettings.Default
+        } catch (_: IllegalArgumentException) {
+            AiPlaylistSettings.Default
         }
 }
 

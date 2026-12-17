@@ -321,6 +321,7 @@ private val SecureCredentialKey.account: String
         SecureCredentialKey.LastFmSessionKey -> "lastFmSessionKey"
         SecureCredentialKey.RemoteControlPairedDevices -> "remoteControlPairedDevices"
         SecureCredentialKey.RemoteControlClientSecrets -> "remoteControlClientSecrets"
+        SecureCredentialKey.AiPlaylistApiKey -> "aiPlaylistApiKey"
     }
 
 private val SecureCredentialKey.windowsTargetName: String
@@ -330,6 +331,7 @@ private val SecureCredentialKey.windowsTargetName: String
         SecureCredentialKey.LastFmSessionKey -> "Phoebe.LastFmSessionKey"
         SecureCredentialKey.RemoteControlPairedDevices -> "Phoebe.RemoteControlPairedDevices"
         SecureCredentialKey.RemoteControlClientSecrets -> "Phoebe.RemoteControlClientSecrets"
+        SecureCredentialKey.AiPlaylistApiKey -> "Phoebe.AiPlaylistApiKey"
     }
 
 private const val MacListenBrainzService = "com.phoebe.listenbrainz"

@@ -1120,6 +1120,7 @@ data class AppSettings(
     val streamingPolicy: StreamingPolicySettings = StreamingPolicySettings(),
     val audioProcessing: AudioProcessingSettings = AudioProcessingSettings(),
     val events: EventSettings = EventSettings(),
+    val aiPlaylists: AiPlaylistSettings = AiPlaylistSettings.Default,
     val remoteControlHostEnabled: Boolean = false,
     val remoteControlHostName: String = "",
 ) {
@@ -1138,6 +1139,7 @@ data class AppSettings(
             streamingPolicy = streamingPolicy.normalized(),
             audioProcessing = normalizedAudioProcessing,
             events = events.normalized(),
+            aiPlaylists = aiPlaylists.normalized(),
             remoteControlHostName = remoteControlHostName.trim(),
         )
     }

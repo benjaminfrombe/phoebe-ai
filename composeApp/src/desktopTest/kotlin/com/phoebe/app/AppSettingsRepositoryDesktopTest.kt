@@ -6,6 +6,8 @@ import com.phoebe.app.data.AppSettingsRepository
 import com.phoebe.app.data.ListenBrainzAccountRepository
 import com.phoebe.app.data.ListenBrainzClient
 import com.phoebe.app.domain.AppSettings
+import com.phoebe.app.domain.AiPlaylistMode
+import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.domain.AudioProcessingSettings
 import com.phoebe.app.domain.DownloadPolicySettings
 import com.phoebe.app.domain.EqualizerProfile
@@ -272,6 +274,97 @@ class AppSettingsRepositoryDesktopTest {
         assertEquals("ada", settingsRepository.settings.value.listenBrainz.username)
         val row = db.appSettingsQueries.selectCurrent().awaitAsOne()
         assertFalse(row.listenBrainzSettings.contains("super-secret-token"))
+    }
+
+    @Test
+    fun aiPlaylistsSettingsRoundTrip() = runTest {
+        val (db, d) = newInMemoryPhoebeDatabase()
+        driver = d
+
+        AppSettingsRepository(db).run {
+            setAiPlaylistSettings(
+                AiPlaylistSettings(
+                    enabled = true,
+                    baseUrl = "https://llm.example.test/v1",
+                    model = "test-model",
+                    mode = AiPlaylistMode.Deep,
+                    apiKeyConfigured = true,
+                    targetTrackCount = 55,
+                ),
+            )
+        }
+        val restored = AppSettingsRepository(db).apply { restore() }
+
+        val ai = restored.settings.value.aiPlaylists
+        assertTrue(ai.enabled)
+        assertEquals("https://llm.example.test/v1", ai.baseUrl)
+        assertEquals("test-model", ai.model)
+        assertEquals(AiPlaylistMode.Deep, ai.mode)
+        assertTrue(ai.apiKeyConfigured)
+        assertEquals(55, ai.targetTrackCount)
+        assertTrue(ai.isReady)
+    }
+
+    @Test
+    fun aiPlaylistsSettingsNormalizeOnSave() = runTest {
+        val (db, d) = newInMemoryPhoebeDatabase()
+        driver = d
+
+        AppSettingsRepository(db).run {
+            updateAiPlaylistSettings { it.copy(baseUrl = "  https://llm.example.test/v1/  ", targetTrackCount = 999) }
+        }
+        val restored = AppSettingsRepository(db).apply { restore() }.settings.value.aiPlaylists
+
+        assertEquals("https://llm.example.test/v1", restored.baseUrl)
+        assertEquals(AiPlaylistSettings.MaxTargetTrackCount, restored.targetTrackCount)
+    }
+
+    @Test
+    fun aiPlaylistsBadJsonFallsBackToDefault() = runTest {
+        val (db, d) = newInMemoryPhoebeDatabase()
+        driver = d
+
+        AppSettingsRepository(db).setAiPlaylistSettings(AiPlaylistSettings(enabled = true))
+        d.execute(
+            identifier = null,
+            sql = "UPDATE AppSettingsRow SET aiPlaylistSettings = '{not json'",
+            parameters = 0,
+        )
+        val restored = AppSettingsRepository(db).apply { restore() }
+
+        assertEquals(AiPlaylistSettings.Default, restored.settings.value.aiPlaylists)
+    }
+
+    @Test
+    fun aiPlaylistsRowBeforeMigration48RestoresToDefault() = runTest {
+        // A row written before migration 48 has exactly the DEFAULT value from 48.sqm,
+        // so restoring must yield AiPlaylistSettings.Default even though the JSON predates
+        // the feature. Emulate that by resetting the column to the migration default.
+        val (db, d) = newInMemoryPhoebeDatabase()
+        driver = d
+
+        AppSettingsRepository(db).run {
+            setAiPlaylistSettings(
+                AiPlaylistSettings(
+                    enabled = true,
+                    baseUrl = "https://llm.example.test/v1",
+                    model = "test-model",
+                    mode = AiPlaylistMode.Deep,
+                    apiKeyConfigured = true,
+                    targetTrackCount = 55,
+                ),
+            )
+        }
+        d.execute(
+            identifier = null,
+            sql = "UPDATE AppSettingsRow SET aiPlaylistSettings = " +
+                "'{\"enabled\":false,\"baseUrl\":\"\",\"model\":\"\",\"mode\":\"Curate\",\"apiKeyConfigured\":false,\"targetTrackCount\":40}'",
+            parameters = 0,
+        )
+
+        val restored = AppSettingsRepository(db).apply { restore() }
+
+        assertEquals(AiPlaylistSettings.Default, restored.settings.value.aiPlaylists)
     }
 
     @Test

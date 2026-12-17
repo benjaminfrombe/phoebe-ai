@@ -22,6 +22,7 @@ CREATE TABLE AppSettingsRow (
     streamingPolicySettings TEXT NOT NULL DEFAULT '{"quality":"Original","useDataSaverOnCellular":true,"preferLocalNetwork":false}',
     audioProcessingSettings TEXT NOT NULL DEFAULT '{"gaplessEnabled":false,"crossfeedEnabled":false,"crossfeedAmount":0.35,"selectedOutputDeviceId":null,"exclusiveMode":false,"bitPerfectPreference":false}',
     eventSettings TEXT NOT NULL DEFAULT '{"provider":"Ticketmaster","backendTarget":"Production","localBackendUrl":null}',
+    aiPlaylistSettings TEXT NOT NULL DEFAULT '{"enabled":false,"baseUrl":"","model":"","mode":"Curate","apiKeyConfigured":false,"targetTrackCount":40}',
     remoteControlHostEnabled INTEGER NOT NULL DEFAULT 0,
     remoteControlHostName TEXT NOT NULL DEFAULT ''
 );
@@ -52,9 +53,10 @@ INSERT OR REPLACE INTO AppSettingsRow(
     streamingPolicySettings,
     audioProcessingSettings,
     eventSettings,
+    aiPlaylistSettings,
     remoteControlHostEnabled,
     remoteControlHostName
-) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 clear:
 DELETE FROM AppSettingsRow;

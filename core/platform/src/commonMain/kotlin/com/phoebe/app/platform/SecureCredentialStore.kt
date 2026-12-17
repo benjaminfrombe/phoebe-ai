@@ -8,6 +8,7 @@ enum class SecureCredentialKey {
     LastFmSessionKey,
     RemoteControlPairedDevices,
     RemoteControlClientSecrets,
+    AiPlaylistApiKey,
 }
 
 data class SecureCredentialAvailability(
