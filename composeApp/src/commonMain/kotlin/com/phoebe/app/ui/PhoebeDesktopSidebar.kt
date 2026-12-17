@@ -358,42 +358,42 @@ private fun SidebarPrimaryNav(
         NavRow(
             PhoebeIcon.Home,
             "Home",
-            active = activeSection == BrowseSection.Home && selectedPlaylistId == null,
+            active = activeSection == BrowseSection.Home && selectedPlaylistId == null && !aiPlaylistsActive,
             enabled = mainNavEnabled,
             onClick = { onNavigate(BrowseSection.Home) },
         )
         NavRow(
             PhoebeIcon.Search,
             "Search",
-            active = activeSection == BrowseSection.Search,
+            active = activeSection == BrowseSection.Search && !aiPlaylistsActive,
             enabled = mainNavEnabled,
             onClick = { onNavigate(BrowseSection.Search) },
         )
         NavRow(
             PhoebeIcon.Library,
             "Your Library",
-            active = activeSection == BrowseSection.Library && selectedPlaylistId == null,
+            active = activeSection == BrowseSection.Library && selectedPlaylistId == null && !aiPlaylistsActive,
             enabled = mainNavEnabled,
             onClick = { onNavigate(BrowseSection.Library) },
         )
         NavRow(
             PhoebeIcon.Grid,
             "Charts",
-            active = activeSection == BrowseSection.Charts && selectedPlaylistId == null,
+            active = activeSection == BrowseSection.Charts && selectedPlaylistId == null && !aiPlaylistsActive,
             enabled = mainNavEnabled,
             onClick = { onNavigate(BrowseSection.Charts) },
         )
         NavRow(
             PhoebeIcon.PlaylistPlay,
             "Playlists",
-            active = activeSection == BrowseSection.Playlists && selectedPlaylistId == null,
+            active = activeSection == BrowseSection.Playlists && selectedPlaylistId == null && !aiPlaylistsActive,
             enabled = mainNavEnabled,
             onClick = { onNavigate(BrowseSection.Playlists) },
         )
         NavRow(
             PhoebeIcon.Radio,
             "Radio",
-            active = activeSection == BrowseSection.Radio && selectedPlaylistId == null,
+            active = activeSection == BrowseSection.Radio && selectedPlaylistId == null && !aiPlaylistsActive,
             enabled = true,
             onClick = { onNavigate(BrowseSection.Radio) },
         )

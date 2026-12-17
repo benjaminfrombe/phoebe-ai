@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,9 @@ fun NavRow(
             .clip(RoundedCornerShape(PhoebeUi.shapes.controlRadius))
             .background(if (showActive) PhoebeUi.elevatedFill else Color.Transparent)
             .phoebeClickable(enabled = enabled, onClick = onClick)
+            .semantics {
+                if (showActive) stateDescription = "Active"
+            }
             .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

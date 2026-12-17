@@ -18,6 +18,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.unit.dp
 import com.phoebe.app.domain.CatalogSnapshot
 import com.phoebe.app.domain.LocalFolderMediaSourceConfig
@@ -320,6 +323,94 @@ class DesktopSidebarTest {
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     @Test
+    fun primaryNavRowsInactiveWhileAiPlaylistsActive() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        setContent {
+            PhoebeTheme {
+                CompositionLocalProvider(
+                    LocalPlaylistActions provides PlaylistActions(
+                        playlists = emptyList(),
+                        playlistsEnabled = false,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Sidebar(
+                            catalog = CatalogSnapshot(),
+                            catalogRefreshing = false,
+                            session = sampleSession,
+                            mediaSources = MediaSourcesState(),
+                            activeSection = BrowseSection.Home,
+                            selectedPlaylistId = null,
+                            onNavigate = {},
+                            onPlaylist = {},
+                            showAiPlaylists = true,
+                            aiPlaylistsActive = true,
+                            onOpenSignIn = {},
+                            onSignOut = {},
+                            onAddLocalFolder = {},
+                            onRemoveLocalFolder = {},
+                            onToggleLocalFolder = { _, _ -> },
+                            onRefreshLibrary = {},
+                            tintedBackgroundGradient = false,
+                            compact = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        // The AI Playlists row is the only active primary nav row.
+        onNodeWithText("AI Playlists").assertIsActive()
+        listOf("Home", "Search", "Your Library", "Charts", "Playlists", "Radio").forEach { label ->
+            onNodeWithText(label).assertIsNotActive()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun primaryNavRowsActiveByDefaultWhenAiPlaylistsInactive() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        setContent {
+            PhoebeTheme {
+                CompositionLocalProvider(
+                    LocalPlaylistActions provides PlaylistActions(
+                        playlists = emptyList(),
+                        playlistsEnabled = false,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Sidebar(
+                            catalog = CatalogSnapshot(),
+                            catalogRefreshing = false,
+                            session = sampleSession,
+                            mediaSources = MediaSourcesState(),
+                            activeSection = BrowseSection.Home,
+                            selectedPlaylistId = null,
+                            onNavigate = {},
+                            onPlaylist = {},
+                            showAiPlaylists = true,
+                            aiPlaylistsActive = false,
+                            onOpenSignIn = {},
+                            onSignOut = {},
+                            onAddLocalFolder = {},
+                            onRemoveLocalFolder = {},
+                            onToggleLocalFolder = { _, _ -> },
+                            onRefreshLibrary = {},
+                            tintedBackgroundGradient = false,
+                            compact = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        // Default state: Home is active, the AI row is not (screenshot goldens unchanged).
+        onNodeWithText("Home").assertIsActive()
+        onNodeWithText("AI Playlists").assertIsNotActive()
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
     fun signedOutCardShowsSignInActionAndRefreshingStateDisablesRescan() = runDesktopComposeUiTest(
         width = 1280,
         height = 800,
@@ -366,5 +457,24 @@ class DesktopSidebarTest {
         onNodeWithText("Sign in").assertIsDisplayed().performClick()
         waitForIdle()
         assertTrue(openedSignIn)
+    }
+
+    /** NavRow marks its active row with a semantics stateDescription of "Active". */
+    private fun SemanticsNodeInteraction.assertIsActive(): SemanticsNodeInteraction {
+        val description = fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        assertTrue(
+            description == "Active",
+            "Expected row to be active, stateDescription was $description",
+        )
+        return this
+    }
+
+    private fun SemanticsNodeInteraction.assertIsNotActive(): SemanticsNodeInteraction {
+        val description = fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        assertTrue(
+            description != "Active",
+            "Expected row to be inactive, stateDescription was $description",
+        )
+        return this
     }
 }
