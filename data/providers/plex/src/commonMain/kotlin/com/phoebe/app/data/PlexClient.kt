@@ -1581,6 +1581,37 @@ class PlexClient private constructor(
         return page.tracks
     }
 
+    /**
+     * Artists carrying one tag value, via `/library/sections/{id}/all?type=8&{kind}={encoded}`
+     * (bounded by [limit] through the container-size header). On real servers genre tags live
+     * mostly at artist level, so genre retrieval expands through this listing. The tag [key]
+     * comes from [fetchLibraryTagValues] and is URL-encoded by ktor.
+     */
+    suspend fun fetchArtistsByTag(
+        server: PlexServer,
+        library: MusicLibrary,
+        token: String,
+        kind: PlexTagKind,
+        tagKey: String,
+        limit: Int = 200,
+    ): List<PlexArtistRef> {
+        if (tagKey.isBlank() || limit <= 0) return emptyList()
+        val response: PlexMediaContainerResponse = plexGet(
+            server,
+            token,
+            "/library/sections/${library.key}/all?type=8&${kind.path}=${tagKey.encodeURLParameter()}",
+            containerSize = limit,
+        )
+        return response.mediaContainer.metadata
+            .filter { it.type == null || it.type == "artist" }
+            .mapNotNull { item ->
+                val ratingKey = item.ratingKey?.trim().takeIf { !it.isNullOrBlank() } ?: return@mapNotNull null
+                val title = item.title?.trim().takeIf { !it.isNullOrBlank() } ?: return@mapNotNull null
+                PlexArtistRef(ratingKey, title)
+            }
+            .take(limit)
+    }
+
     /** Numeric ratingKeys sort ascending; non-numeric keys last, then lexicographic. */
     private fun plexTrackRatingKeyComparator(): Comparator<Track> =
         compareBy(
@@ -2288,11 +2319,20 @@ class PlexClient private constructor(
         throw lastError ?: IllegalStateException("Could not reach Plex server '${server.name}'")
     }
 
-    private suspend inline fun <reified T> plexGet(server: PlexServer, token: String, path: String): T =
+    private suspend inline fun <reified T> plexGet(
+        server: PlexServer,
+        token: String,
+        path: String,
+        containerSize: Int? = null,
+    ): T =
         withReachableBase(server, token) { base ->
             val response = httpClient.get("$base$path") {
                 plexServerAuth(token)
                 header(HttpHeaders.Accept, "application/json")
+                if (containerSize != null) {
+                    header("X-Plex-Container-Size", containerSize.toString())
+                    parameter("X-Plex-Container-Size", containerSize)
+                }
             }
             if (!response.status.isSuccess()) {
                 val body = response.bodyAsText()
@@ -3148,6 +3188,12 @@ enum class PlexTagKind(val path: String) {
 /** One tag value from a tag vocabulary endpoint: [key] is the filter value, [title] the display name. */
 data class PlexTagValue(
     val key: String,
+    val title: String,
+)
+
+/** An artist reference from a tag-filtered artist listing: Plex ratingKey and display name. */
+data class PlexArtistRef(
+    val ratingKey: String,
     val title: String,
 )
 

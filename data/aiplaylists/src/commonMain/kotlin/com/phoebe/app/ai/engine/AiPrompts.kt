@@ -11,7 +11,7 @@ object AiPrompts {
         """{"title": "short playlist title", "rationale": "1-3 sentences explaining the choices", "tracks": [{"id": "<id from the list>", "reason": "why this track fits"}]}"""
 
     private const val PLAN_SCHEMA =
-        """{"title": "short playlist title", "rationale": "1-3 sentences explaining the approach", "seedQueries": ["song title + artist"], "genres": [], "moods": [], "styles": [], "yearMin": null, "yearMax": null, "nearestPerSeed": 20, "maxDistance": 0.25, "avoidArtists": []}"""
+        """{"title": "short playlist title", "rationale": "1-3 sentences explaining the approach", "seeds": [{"title": "song title", "artist": "artist name"}], "seedQueries": [], "genres": [], "moods": [], "styles": [], "yearMin": null, "yearMax": null, "nearestPerSeed": 40, "maxDistance": 0.4, "avoidArtists": []}"""
 
     fun deepMessages(
         tracks: List<Track>,
@@ -51,14 +51,16 @@ object AiPrompts {
             appendLine("Answer ONLY with a single JSON object matching this schema:")
             appendLine(PLAN_SCHEMA)
             appendLine("Field meanings:")
-            appendLine("- seedQueries: 3 to 8 well-known songs that match the request, written as \"song title + artist\". They should be songs likely present in a typical personal music library, and serve as sonic seeds.")
+            appendLine("- seeds: 3 to 8 well-known songs that match the request, each with a separate \"title\" and \"artist\" field. They should be songs likely present in a typical personal music library, and serve as sonic seeds. Always fill seeds this way instead of seedQueries.")
+            appendLine("- seedQueries: legacy alternative to seeds as single \"song title + artist\" strings; leave empty when seeds is filled.")
             appendLine("- genres, moods, styles: copy values EXACTLY from the vocabulary lists below. Only use values that appear there. Leave a list empty when not relevant.")
             appendLine("- yearMin, yearMax: optional release-year bounds, null when not relevant.")
-            appendLine("- nearestPerSeed: how many sonically similar tracks to pull per seed (5 to 50).")
-            appendLine("- maxDistance: similarity threshold, lower is more similar (0.05 to 0.6).")
+            appendLine("- nearestPerSeed: how many sonically similar tracks to pull per seed (10 to 50).")
+            appendLine("- maxDistance: similarity threshold, lower is more similar (0.15 to 0.6).")
             appendLine("- avoidArtists: artists to exclude, empty when not requested.")
             appendLine("Rules:")
             appendLine("- Never invent genres, moods or styles that are not in the vocabulary lists.")
+            appendLine("- The mood vocabulary uses descriptive names such as Relaxed, Calm/Peaceful, Gentle, Energetic, Exciting, Celebratory, Fun, Happy, Gloomy, Bittersweet, Cerebral, Atmospheric. Genres are coarse umbrella labels (for example Pop/Rock, R&B, Rap); prefer moods to express finer intent.")
             appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
             appendLine("- The playlist title must be short and written in the language of the user's prompt.")
             append(vocabularyBlock(vocabulary, maxEntries = 400))

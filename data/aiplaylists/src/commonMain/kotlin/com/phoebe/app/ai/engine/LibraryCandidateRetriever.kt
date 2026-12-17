@@ -23,7 +23,7 @@ class LibraryCandidateRetriever(
         if (era != null) log("Era: ${era.min}-${era.max}")
 
         // 2. Seed detection.
-        val seeds = LinkedHashMap<String, Track>()
+        val seeds = LinkedHashMap<String, Track>() // songKey -> representative track (lowest id)
         val requestedArtists = mutableSetOf<String>()
 
         // a. Title matches.
@@ -68,7 +68,7 @@ class LibraryCandidateRetriever(
         val distances = mutableMapOf<String, Double>()
         val nearestTracks = mutableListOf<Track>()
         for (seed in seeds.values) {
-            val scored = source.nearest(seed.id, 40, 0.30)
+            val scored = source.nearest(seed.id, 50, 0.40)
             var kept = 0
             for (s in scored) {
                 val d = s.distance ?: continue
@@ -97,6 +97,7 @@ class LibraryCandidateRetriever(
         // 6. Ranking.
         val candidates = LinkedHashMap<String, Track>()
         val artistCounts = mutableMapOf<String, Int>()
+        val seenSongs = mutableSetOf<String>()
         var seedCount = 0
         var sonicCount = 0
         var tagCount = 0
@@ -105,6 +106,8 @@ class LibraryCandidateRetriever(
         fun add(track: Track, exemptFromCap: Boolean): Boolean {
             if (candidates.size >= maxCandidates) return false
             if (track.id in candidates) return false
+            // Same song in another recording/album: keep the first (closest/highest ranked).
+            if (!seenSongs.add(songKey(track))) return false
             val artist = normalize(track.artist)
             if (!exemptFromCap) {
                 val count = artistCounts[artist] ?: 0
@@ -151,22 +154,56 @@ class LibraryCandidateRetriever(
         )
     }
 
+    /**
+     * Seeds are deduped by normalized title + artist: the same song in several recordings
+     * (different ids) yields one seed, represented by the track with the lowest id.
+     */
     private fun addSeed(track: Track, seeds: LinkedHashMap<String, Track>) {
+        val key = songKey(track)
+        val existing = seeds[key]
+        if (existing != null) {
+            if (lowerIdFirst(track, existing)) seeds[key] = track
+            return
+        }
         if (seeds.size >= maxSeeds) return
-        if (track.id !in seeds) seeds[track.id] = track
+        seeds[key] = track
     }
+
+    /** True when [candidate] has a lower id than [current] (numeric when both are numeric). */
+    private fun lowerIdFirst(candidate: Track, current: Track): Boolean {
+        val candidateNum = candidate.id.toLongOrNull()
+        val currentNum = current.id.toLongOrNull()
+        return when {
+            candidateNum != null && currentNum != null -> candidateNum < currentNum
+            candidateNum != null -> true
+            currentNum != null -> false
+            else -> candidate.id < current.id
+        }
+    }
+
+    private fun songKey(track: Track): String = normalize(track.title) + " - " + normalize(track.artist)
 
     private fun collectTags(normPrompt: String, vocab: AiVocabulary): List<Pair<AiTagKind, String>> {
         val tags = linkedMapOf<String, Pair<AiTagKind, String>>()
         fun offer(kind: AiTagKind, value: String) {
-            if (tags.size >= 6) return
+            if (tags.size >= TAG_CAP) return
+            if (kind == AiTagKind.Mood && tags.values.count { it.first == AiTagKind.Mood } >= MAX_MOOD_TAGS) return
             val key = "${kind.name}:" + value.lowercase()
             if (key !in tags) tags[key] = kind to value
         }
         fun vocabEntry(name: String): Pair<AiTagKind, String>? {
-            vocab.genres.firstOrNull { it.equals(name, ignoreCase = true) }?.let { return AiTagKind.Genre to it }
-            vocab.moods.firstOrNull { it.equals(name, ignoreCase = true) }?.let { return AiTagKind.Mood to it }
-            vocab.styles.firstOrNull { it.equals(name, ignoreCase = true) }?.let { return AiTagKind.Style to it }
+            for ((kind, values) in listOf(
+                AiTagKind.Genre to vocab.genres,
+                AiTagKind.Mood to vocab.moods,
+                AiTagKind.Style to vocab.styles,
+            )) {
+                for (value in values) {
+                    if (value.equals(name, ignoreCase = true)) return kind to value
+                    // Vocabulary names may be slash compounds ("Calm/Peaceful"); a candidate
+                    // matches when any slash-separated part equals it.
+                    if (value.split('/').any { it.trim().equals(name, ignoreCase = true) }) return kind to value
+                }
+            }
             return null
         }
 
@@ -177,7 +214,7 @@ class LibraryCandidateRetriever(
             val norm = normalize(value)
             if (norm.isNotEmpty() && containsPhrase(normPrompt, norm)) offer(kind, value)
         }
-        for ((word, targets) in SYNONYMS) {
+        for ((word, targets) in INTENT_TAGS) {
             if (!containsPhrase(normPrompt, word)) continue
             for (target in targets) {
                 val entry = vocabEntry(target) ?: continue
@@ -216,6 +253,8 @@ class LibraryCandidateRetriever(
 
     internal companion object {
         internal const val PER_ARTIST_CAP = 8
+        internal const val TAG_CAP = 8
+        internal const val MAX_MOOD_TAGS = 4
 
         private val CUES = listOf(
             "in the style of", "in de stijl van", "similar to",
@@ -231,35 +270,84 @@ class LibraryCandidateRetriever(
             "that", "die", "wat", "me", "mij", "my",
         )
 
-        private val SYNONYMS: List<Pair<String, List<String>>> = listOf(
-            "hip hop" to listOf("Hip-Hop", "Rap"),
-            "hiphop" to listOf("Hip-Hop", "Rap"),
-            "rap" to listOf("Hip-Hop", "Rap"),
+        /** Intent trigger words mapped to candidate tag names, filtered against the vocabulary at match time. */
+        private val RELAXED = listOf(
+            "Relaxed", "Calm/Peaceful", "Gentle", "Mellow", "Laid-Back/Mellow", "Soothing",
+            "Dreamy", "Delicate", "Warm", "Smooth", "Elegant", "Sophisticated", "Intimate",
+        )
+        private val ENERGETIC = listOf(
+            "Energetic", "Exciting", "Exuberant", "Explosive", "Fiery", "Fierce", "Rousing",
+            "Driving", "Intense", "Powerful", "Aggressive", "Bouncy",
+        )
+        private val PARTY = listOf(
+            "Celebratory", "Party/Celebratory", "Fun", "Happy", "Cheerful", "Gleeful",
+            "Hedonistic", "Exuberant", "Bouncy", "Sexy",
+        )
+        private val FOCUS = listOf(
+            "Cerebral", "Atmospheric", "Calm/Peaceful", "Hypnotic", "Meditative", "Reflective",
+            "Ethereal", "Spacey", "Circular", "Detached",
+        )
+        private val SAD = listOf(
+            "Gloomy", "Bleak", "Bittersweet", "Brooding", "Melancholy", "Sad", "Wistful",
+            "Yearning", "Somber", "Sentimental",
+        )
+        private val ROMANTIC = listOf(
+            "Romantic", "Sensual", "Sexy", "Passionate", "Tender", "Warm", "Smooth", "Intimate", "Sweet",
+        )
+
+        private val INTENT_TAGS: List<Pair<String, List<String>>> = listOf(
+            "relaxed" to RELAXED,
+            "chill" to RELAXED,
+            "calm" to RELAXED,
+            "mellow" to RELAXED,
+            "rustig" to RELAXED,
+            "rustige" to RELAXED,
+            "slow" to RELAXED,
+            "dinner" to RELAXED,
+            "evening" to RELAXED,
+            "energetic" to ENERGETIC,
+            "workout" to ENERGETIC,
+            "gym" to ENERGETIC,
+            "running" to ENERGETIC,
+            "sport" to ENERGETIC,
+            "power" to ENERGETIC,
+            "party" to PARTY,
+            "feest" to PARTY,
+            "dance" to PARTY,
+            "club" to PARTY,
+            "focus" to FOCUS,
+            "concentration" to FOCUS,
+            "study" to FOCUS,
+            "work" to FOCUS,
+            "ambient" to FOCUS,
+            "sad" to SAD,
+            "melancholic" to SAD,
+            "verdrietig" to SAD,
+            "heartbreak" to SAD,
+            "romantic" to ROMANTIC,
+            "love" to ROMANTIC,
+            "romantisch" to ROMANTIC,
+            "groove" to ROMANTIC,
+            "sensual" to ROMANTIC,
+            "soul" to ROMANTIC,
+            "hip hop" to listOf("Rap", "Hip-Hop"),
+            "hiphop" to listOf("Rap", "Hip-Hop"),
+            "rap" to listOf("Rap", "Hip-Hop"),
+            "r&b" to listOf("R&B", "Soul", "Funk"),
+            "rnb" to listOf("R&B", "Soul", "Funk"),
+            "funk" to listOf("R&B", "Soul", "Funk"),
             "jazz" to listOf("Jazz"),
-            "ambient" to listOf("Ambient", "Chill", "Calm"),
-            "focus" to listOf("Ambient", "Chill", "Calm"),
-            "concentration" to listOf("Ambient", "Chill", "Calm"),
-            "study" to listOf("Ambient", "Chill", "Calm"),
-            "workout" to listOf("Energetic", "Aggressive", "Rousing"),
-            "gym" to listOf("Energetic", "Aggressive", "Rousing"),
-            "energetic" to listOf("Energetic", "Aggressive", "Rousing"),
-            "running" to listOf("Energetic", "Aggressive", "Rousing"),
-            "dinner" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "relaxed" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "rustig" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "rustige" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "mellow" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "slow" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "chill" to listOf("Relaxed", "Mellow", "Calm", "Laid-Back/Mellow"),
-            "party" to listOf("Party/Celebratory", "Dance"),
-            "feest" to listOf("Party/Celebratory", "Dance"),
-            "dance" to listOf("Party/Celebratory", "Dance"),
-            "groove" to listOf("Soul", "Funk", "R&B", "Sensual"),
-            "soul" to listOf("Soul", "Funk", "R&B", "Sensual"),
-            "funk" to listOf("Soul", "Funk", "R&B", "Sensual"),
-            "sad" to listOf("Melancholy", "Sad"),
-            "melancholic" to listOf("Melancholy", "Sad"),
-            "rock" to listOf("Rock"),
+            "blues" to listOf("Blues"),
+            "electronic" to listOf("Electronic"),
+            "edm" to listOf("Electronic"),
+            "techno" to listOf("Electronic"),
+            "house" to listOf("Electronic"),
+            "rock" to listOf("Pop/Rock", "Rock", "Pop"),
+            "pop" to listOf("Pop/Rock", "Rock", "Pop"),
+            "latin" to listOf("latin", "Latin"),
+            "country" to listOf("Country"),
+            "classical" to listOf("Classical"),
+            "reggae" to listOf("Reggae"),
         )
 
         private val DIACRITICS: Map<Char, Char> = buildMap {

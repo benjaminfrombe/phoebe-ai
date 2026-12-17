@@ -21,19 +21,28 @@ data class FastPlanDto(
     val title: String? = null,
     val rationale: String? = null,
     val seedQueries: List<String> = emptyList(),
+    val seeds: List<FastPlanSeedDto> = emptyList(),
     val genres: List<String> = emptyList(),
     val moods: List<String> = emptyList(),
     val styles: List<String> = emptyList(),
     val yearMin: Int? = null,
     val yearMax: Int? = null,
-    val nearestPerSeed: Int = 20,
-    val maxDistance: Double = 0.25,
+    val nearestPerSeed: Int = 40,
+    val maxDistance: Double = 0.4,
     val avoidArtists: List<String> = emptyList(),
+)
+
+/** One structured fast-plan seed: separate title and artist so Plex section search can resolve it. */
+@Serializable
+data class FastPlanSeedDto(
+    val title: String? = null,
+    val artist: String? = null,
 )
 
 /** Sanitized fast plan: everything the engine actually executes, clamped and filtered against the vocabulary. */
 data class SanitizedFastPlan(
     val seedQueries: List<String>,
+    val seeds: List<FastPlanSeed>,
     val genres: List<String>,
     val moods: List<String>,
     val styles: List<String>,
@@ -42,6 +51,12 @@ data class SanitizedFastPlan(
     val nearestPerSeed: Int,
     val maxDistance: Double,
     val avoidArtists: List<String>,
+)
+
+/** A sanitized fast-plan seed: non-blank title, optional artist. */
+data class FastPlanSeed(
+    val title: String,
+    val artist: String?,
 )
 
 object LlmPlanParser {

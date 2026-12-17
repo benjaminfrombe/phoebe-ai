@@ -229,6 +229,7 @@ class AiPlaylistEngineTest {
 
     private fun fastPlan(
         seedQueries: List<String> = emptyList(),
+        seeds: List<Pair<String, String>> = emptyList(),
         genres: List<String> = emptyList(),
         moods: List<String> = emptyList(),
         styles: List<String> = emptyList(),
@@ -241,6 +242,8 @@ class AiPlaylistEngineTest {
     ): String = buildString {
         append("""{"title":"$title","rationale":"plan","seedQueries":[""")
         append(seedQueries.joinToString(",") { "\"$it\"" })
+        append("""],"seeds":[""")
+        append(seeds.joinToString(",") { (t, a) -> """{"title":"$t","artist":"$a"}""" })
         append("""],"genres":[""")
         append(genres.joinToString(",") { "\"$it\"" })
         append("""],"moods":[""")
@@ -258,8 +261,124 @@ class AiPlaylistEngineTest {
         AiPlaylistRequest(prompt = prompt, mode = AiPlaylistMode.Fast, endpoint = endpoint)
 
     @Test
-    fun fastSanitizesUnknownTagsAgainstVocabulary() = runTest {
-        val rockTracks = listOf(testTrack("1", genre = "Rock"), testTrack("2", genre = "Rock"))
+    fun fastClampsNearestPerSeedAndMaxDistance() = runTest {
+        val seed = testTrack("1", title = "Seed Song", artist = "Seed Artist")
+        val far = testTrack("far", title = "Far Song", artist = "Far Artist")
+        val neighbours = (1..55).map { AiScoredTrack(testTrack("n$it"), 0.1) }
+        val source = FakeAiLibrarySource(
+            tracks = listOf(seed, far) + neighbours.map { it.track },
+            nearest = mapOf("1" to listOf(AiScoredTrack(far, 0.7)) + neighbours),
+            searchOverride = { query -> if (query.contains("Seed Song")) listOf(seed) else emptyList() },
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(seedQueries = listOf("Seed Song Seed Artist"), nearestPerSeed = 500, maxDistance = 5.0))),
+        )
+
+        val completed = eventsOf(engine, fastRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+
+        // maxDistance clamped to 0.6 drops the 0.7 neighbour; nearestPerSeed clamped to 50.
+        assertTrue(completed.result.planLog.any { it.contains("Neighbours for Seed Song: 50") })
+        assertTrue(completed.result.trackIds().none { it == "far" })
+        assertTrue(completed.result.trackIds().none { it == "n55" }, "55th neighbour must be beyond the clamped limit")
+    }
+
+    @Test
+    fun fastDedupesSameTitleAndArtistAcrossAlbums() = runTest {
+        val dup1 = testTrack("a1", title = "Same Song", artist = "Same Artist")
+        val dup2 = testTrack("a2", title = "Same Song", artist = "Same Artist")
+        val other = testTrack("b1", title = "Other Song", artist = "Other Artist")
+        val source = FakeAiLibrarySource(
+            tracks = listOf(dup1, dup2, other),
+            vocab = AiVocabulary(genres = listOf("Rock")),
+            tags = mapOf(AiTagKind.Genre to "Rock" to listOf(dup1, dup2, other)),
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(genres = listOf("Rock")))),
+        )
+
+        val completed = eventsOf(engine, fastRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals(listOf("a1", "b1"), completed.result.trackIds())
+    }
+
+    @Test
+    fun deepDedupesSameTitleAndArtistAcrossAlbums() = runTest {
+        val twin1 = testTrack("2", title = "Twin Song", artist = "Twin Artist")
+        val twin2 = testTrack("3", title = "Twin Song", artist = "Twin Artist")
+        val tracks = listOf(testTrack("1"), twin1, twin2, testTrack("4"), testTrack("5"), testTrack("6"), testTrack("7"))
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6")))),
+        )
+
+        val completed = eventsOf(engine, deepRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals(listOf("1", "2", "4", "5", "6"), completed.result.trackIds())
+        assertEquals(emptyList(), completed.result.droppedIds)
+    }
+
+    @Test
+    fun fastResolvesStructuredSeedsByTitlePreferringArtistMatch() = runTest {
+        val seed = testTrack("1", title = "Sexual Healing", artist = "Marvin Gaye", year = 1982)
+        val decoy = testTrack("2", title = "Sexual Healing", artist = "Other Band")
+        val neighbour = testTrack("3", year = 1983)
+        val source = FakeAiLibrarySource(
+            tracks = listOf(seed, decoy, neighbour),
+            nearest = mapOf("1" to listOf(AiScoredTrack(neighbour, 0.1))),
+            searchOverride = { query ->
+                listOf(seed, decoy).filter { it.title.lowercase().contains(query.lowercase()) }
+            },
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(seeds = listOf("Sexual Healing" to "Marvin Gaye")))),
+        )
+
+        val completed = eventsOf(engine, fastRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals("1", completed.result.trackIds().first(), "artist-matching result must win the seed slot")
+        assertTrue(completed.result.trackIds().contains("3"))
+        assertTrue(completed.result.planLog.any { it.contains("Seed: Sexual Healing - Marvin Gaye") })
+    }
+
+    @Test
+    fun fastResolvesLegacySeedQueriesByShorteningPrefix() = runTest {
+        val seed = testTrack("1", title = "Sexual Healing", artist = "Marvin Gaye", year = 1982)
+        val neighbour = testTrack("2", year = 1983)
+        val source = FakeAiLibrarySource(
+            tracks = listOf(seed, neighbour),
+            nearest = mapOf("1" to listOf(AiScoredTrack(neighbour, 0.1))),
+            // Search only matches titles, like the Plex section search.
+            searchOverride = { query -> if (query == "Sexual Healing") listOf(seed) else emptyList() },
+        )
+        val (engine, _) = engine(
+            source,
+            handler = respondJson(chatBody(fastPlan(seedQueries = listOf("Sexual Healing Marvin Gaye")))),
+        )
+
+        val completed = eventsOf(engine, fastRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertTrue(completed.result.trackIds().contains("1"))
+        assertTrue(completed.result.planLog.any { it.contains("Seed: Sexual Healing - Marvin Gaye") })
+        assertTrue(completed.result.planLog.none { it.contains("Seed not found") })
+    }
+
+    @Test
+    fun legacySeedCandidatesTryFullStringSeparatorsThenPrefixes() {
+        assertEquals(
+            listOf("A - B", "A"),
+            AiPlaylistEngine.legacySeedCandidates("A - B"),
+        )
+        assertEquals(
+            listOf("Song by Artist", "Song", "Song by"),
+            AiPlaylistEngine.legacySeedCandidates("Song by Artist"),
+        )
+        assertEquals(
+            listOf("One Two Three Four", "One Two Three", "One Two"),
+            AiPlaylistEngine.legacySeedCandidates("One Two Three Four"),
+        )
+    }
+
+    @Test
+    fun fastSanitizesUnknownTagsAgainstVocabulary() = runTest {        val rockTracks = listOf(testTrack("1", genre = "Rock"), testTrack("2", genre = "Rock"))
         val source = FakeAiLibrarySource(
             tracks = rockTracks,
             vocab = AiVocabulary(genres = listOf("Rock", "Jazz")),

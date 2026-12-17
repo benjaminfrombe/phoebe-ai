@@ -56,6 +56,20 @@ class PlexAiLibrarySourceTest {
         """.trimIndent()
     }
 
+    private fun trackJsonByArtist(ratingKey: String, title: String, artist: String): String = """
+        {
+          "ratingKey": "$ratingKey",
+          "type": "track",
+          "title": "$title",
+          "grandparentTitle": "$artist",
+          "parentTitle": "Album One",
+          "duration": 1000,
+          "Media": [
+            { "Part": [ { "key": "/library/parts/$ratingKey/file.mp3", "file": "$ratingKey.mp3" } ] }
+          ]
+        }
+    """.trimIndent()
+
     private fun tracksResponse(vararg metadata: String, totalSize: Int = metadata.size): String = """
         {
           "MediaContainer": {
@@ -301,6 +315,83 @@ class PlexAiLibrarySourceTest {
             "request must carry the tag key, not the title",
         )
         assertEquals("10", capturedLimit)
+    }
+
+    @Test
+    fun genreTracksByTagUnionsTrackLevelWithArtistExpandedTracks() = runTest {
+        var artistRequests = 0
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/library/sections/1/genre" -> jsonRespond(
+                    tagDirectoryJson("Jazz" to "jazz-key"),
+                )
+                request.url.encodedPath == "/library/sections/1/mood" ||
+                    request.url.encodedPath == "/library/sections/1/style" -> jsonRespond(tagDirectoryJson())
+                request.url.encodedPath == "/library/sections/1/all" -> when (request.url.parameters["type"]) {
+                    "8" -> {
+                        artistRequests++
+                        jsonRespond(
+                            """
+                                {
+                                  "MediaContainer": {
+                                    "Metadata": [
+                                      { "ratingKey": "a1", "type": "artist", "title": "Miles Davis" },
+                                      { "ratingKey": "a2", "type": "artist", "title": "   " }
+                                    ]
+                                  }
+                                }
+                            """.trimIndent(),
+                        )
+                    }
+                    else -> when (request.url.parameters["genre"]) {
+                        "jazz-key" -> jsonRespond(tracksResponse(trackJsonByArtist("t1", "So What", "Miles Davis")))
+                        else -> jsonRespond(
+                            tracksResponse(
+                                trackJsonByArtist("t1", "So What", "Miles Davis"),
+                                trackJsonByArtist("t2", "Take Five", "Dave Brubeck"),
+                                trackJsonByArtist("t3", "Unsquare Dance", "Miles Davis"),
+                            ),
+                        )
+                    }
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val source = PlexAiLibrarySource(plexClient(engine), { signedIn() })
+
+        val tracks = source.tracksByTag(AiTagKind.Genre, "jazz", limit = 200)
+
+        assertEquals(listOf("t1", "t3"), tracks.map { it.id })
+        assertEquals(1, artistRequests)
+    }
+
+    @Test
+    fun moodTracksByTagStaysTrackLevelWithoutArtistExpansion() = runTest {
+        var artistRequests = 0
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/library/sections/1/mood" -> jsonRespond(
+                    tagDirectoryJson("Relaxed" to "relaxed-key"),
+                )
+                request.url.encodedPath == "/library/sections/1/genre" ||
+                    request.url.encodedPath == "/library/sections/1/style" -> jsonRespond(tagDirectoryJson())
+                request.url.encodedPath == "/library/sections/1/all" -> {
+                    if (request.url.parameters["type"] == "8") {
+                        artistRequests++
+                        jsonRespond("""{ "MediaContainer": { "Metadata": [] } }""")
+                    } else {
+                        jsonRespond(tracksResponse(trackJsonByArtist("t1", "Calm Song", "Artist One")))
+                    }
+                }
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val source = PlexAiLibrarySource(plexClient(engine), { signedIn() })
+
+        val tracks = source.tracksByTag(AiTagKind.Mood, "Relaxed", limit = 200)
+
+        assertEquals(listOf("t1"), tracks.map { it.id })
+        assertEquals(0, artistRequests, "mood tags must not trigger an artist expansion request")
     }
 
     @Test

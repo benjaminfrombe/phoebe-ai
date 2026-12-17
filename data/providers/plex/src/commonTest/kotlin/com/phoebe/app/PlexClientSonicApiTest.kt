@@ -1,5 +1,6 @@
 package com.phoebe.app
 
+import com.phoebe.app.data.PlexArtistRef
 import com.phoebe.app.data.PlexClient
 import com.phoebe.app.data.PlexTagKind
 import com.phoebe.app.domain.MusicLibrary
@@ -280,6 +281,62 @@ class PlexClientSonicApiTest {
         assertEquals("rock", capturedGenre)
         assertEquals("10", capturedType)
         assertEquals(listOf("t5"), tracks.map { it.id })
+    }
+
+    @Test
+    fun fetchArtistsByTagRequestsArtistTypeWithTagKeyAndContainerSize() = runTest {
+        var capturedType: String? = null
+        var capturedGenre: String? = null
+        var capturedSize: String? = null
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/library/sections/1/all") {
+                capturedType = request.url.parameters["type"]
+                capturedGenre = request.url.parameters["genre"]
+                capturedSize = request.url.parameters["X-Plex-Container-Size"]
+                respond(
+                    content = """
+                        {
+                          "MediaContainer": {
+                            "Metadata": [
+                              { "ratingKey": "a1", "type": "artist", "title": "Miles Davis" },
+                              { "ratingKey": "a2", "type": "artist", "title": "Dave Brubeck" },
+                              ${trackJson("t5", "Track Not An Artist")}
+                            ]
+                          }
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            } else {
+                respond("", HttpStatusCode.NotFound)
+            }
+        }
+        val client = plexClient(engine)
+
+        val artists = client.fetchArtistsByTag(server, library, "token", PlexTagKind.Genre, tagKey = "jazz", limit = 50)
+
+        assertEquals("8", capturedType)
+        assertEquals("jazz", capturedGenre)
+        assertEquals("50", capturedSize)
+        assertEquals(
+            listOf(PlexArtistRef("a1", "Miles Davis"), PlexArtistRef("a2", "Dave Brubeck")),
+            artists,
+        )
+    }
+
+    @Test
+    fun fetchArtistsByTagReturnsEmptyForBlankKeyOrNonPositiveLimit() = runTest {
+        var requests = 0
+        val engine = MockEngine { _ ->
+            requests++
+            respond("", HttpStatusCode.NotFound)
+        }
+        val client = plexClient(engine)
+
+        assertEquals(emptyList(), client.fetchArtistsByTag(server, library, "token", PlexTagKind.Genre, " "))
+        assertEquals(emptyList(), client.fetchArtistsByTag(server, library, "token", PlexTagKind.Genre, "jazz", limit = 0))
+        assertEquals(0, requests)
     }
 
     @Test

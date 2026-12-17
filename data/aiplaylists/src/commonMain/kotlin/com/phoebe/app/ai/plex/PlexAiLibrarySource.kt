@@ -78,8 +78,40 @@ class PlexAiLibrarySource(
 
     override suspend fun tracksByTag(kind: AiTagKind, value: String, limit: Int): List<Track> {
         val ctx = resolveContext()
-        val key = cachedOrLoadVocabulary(ctx).map(kind)[value.trim().lowercase()]?.key ?: return emptyList()
-        return plexClient.fetchTracksByTag(ctx.server, ctx.library, ctx.token, kind.plexKind(), key, limit)
+        val entry = cachedOrLoadVocabulary(ctx).map(kind)[value.trim().lowercase()] ?: return emptyList()
+        val trackLevel = plexClient.fetchTracksByTag(ctx.server, ctx.library, ctx.token, kind.plexKind(), entry.key, limit)
+        if (kind == AiTagKind.Mood) return trackLevel
+        return expandByArtist(ctx, kind, entry, trackLevel, limit)
+    }
+
+    /**
+     * Genre and style tags on Plex live mostly at artist level, so the track-level hits are
+     * unioned with all library tracks whose artist carries the tag (case-insensitive, trimmed
+     * artist-name match). Track-level hits come first, then the artist-expanded tracks sorted
+     * by id; duplicates are removed and the result is capped at [limit].
+     */
+    private suspend fun expandByArtist(
+        ctx: Context,
+        kind: AiTagKind,
+        entry: TagEntry,
+        trackLevel: List<Track>,
+        limit: Int,
+    ): List<Track> {
+        val artists = try {
+            plexClient.fetchArtistsByTag(ctx.server, ctx.library, ctx.token, kind.plexKind(), entry.key, limit)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            PhoebeLog.d(Tag) { "${kind.name.lowercase()} artist expansion failed: ${e.message}" }
+            emptyList()
+        }
+        if (artists.isEmpty()) return trackLevel
+        val names = artists.mapTo(mutableSetOf()) { it.title.trim().lowercase() }
+        val seen = trackLevel.mapTo(mutableSetOf()) { it.id }
+        val expanded = allTracks()
+            .filter { it.artist.trim().lowercase() in names }
+            .filter { seen.add(it.id) }
+            .sortedBy { it.id }
+        return (trackLevel + expanded).take(limit)
     }
 
     // ---- Session context ------------------------------------------------------

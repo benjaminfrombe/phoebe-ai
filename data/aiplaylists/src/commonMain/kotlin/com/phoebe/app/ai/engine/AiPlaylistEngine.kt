@@ -151,7 +151,7 @@ class AiPlaylistEngine(
                         }
                     val plan = sanitizePlan(rawPlan, vocabulary)
                     emitLog(
-                        "Plan: ${plan.seedQueries.size} seeds, ${plan.genres.size} genres, " +
+                        "Plan: ${plan.seeds.size + plan.seedQueries.size} seeds, ${plan.genres.size} genres, " +
                             "${plan.moods.size} moods, ${plan.styles.size} styles",
                     )
                     val outcome = executeFastPlan(request, plan, ::emitLog)
@@ -231,13 +231,19 @@ class AiPlaylistEngine(
         val styleSet = vocabulary.styles.associateBy { it.normalize() }
         return SanitizedFastPlan(
             seedQueries = plan.seedQueries.map { it.trim() }.filter { it.isNotEmpty() }.take(8),
+            seeds = plan.seeds.mapNotNull { seed ->
+                val title = seed.title?.trim().orEmpty()
+                if (title.isEmpty()) return@mapNotNull null
+                val artist = seed.artist?.trim().orEmpty()
+                FastPlanSeed(title, artist.ifEmpty { null })
+            }.take(8),
             genres = plan.genres.mapNotNull { genreSet[it.normalize()] }.distinct(),
             moods = plan.moods.mapNotNull { moodSet[it.normalize()] }.distinct(),
             styles = plan.styles.mapNotNull { styleSet[it.normalize()] }.distinct(),
             yearMin = plan.yearMin,
             yearMax = plan.yearMax,
-            nearestPerSeed = plan.nearestPerSeed.coerceIn(5, 50),
-            maxDistance = plan.maxDistance.coerceIn(0.05, 0.6),
+            nearestPerSeed = plan.nearestPerSeed.coerceIn(10, 50),
+            maxDistance = plan.maxDistance.coerceIn(0.15, 0.6),
             avoidArtists = plan.avoidArtists.map { it.trim() }.filter { it.isNotEmpty() },
         )
     }
@@ -248,14 +254,44 @@ class AiPlaylistEngine(
         emitLog: suspend (String) -> Unit,
     ): FastOutcome? {
         val seeds = mutableListOf<Track>()
-        for (query in plan.seedQueries) {
-            val results = source.searchTracks(query, 5)
-            val best = results.firstOrNull { matchesQuery(it, query) } ?: results.firstOrNull()
+        val seenSeedIds = mutableSetOf<String>()
+
+        suspend fun addSeed(track: Track) {
+            if (!seenSeedIds.add(track.id)) return
+            seeds += track
+            emitLog("Seed: ${track.title} - ${track.artist}")
+        }
+
+        // Structured seeds: search by title only (Plex section search does not match
+        // title+artist strings) and prefer the result whose artist matches the seed artist.
+        for (seed in plan.seeds) {
+            val results = source.searchTracks(seed.title, 10)
+            val artistNorm = seed.artist?.normalize().orEmpty()
+            val best = if (artistNorm.isEmpty()) {
+                results.firstOrNull()
+            } else {
+                results.firstOrNull { result ->
+                    val candidate = result.artist.normalize()
+                    candidate == artistNorm || candidate.contains(artistNorm) || artistNorm.contains(candidate)
+                } ?: results.firstOrNull()
+            }
             if (best == null) {
+                emitLog("Seed not found: ${seed.title}${seed.artist?.let { " - $it" }.orEmpty()}")
+            } else {
+                addSeed(best)
+            }
+        }
+
+        // Legacy seedQueries ("song title + artist"): try the full string, the part before
+        // " - " or " by ", then progressively shorter prefixes down to 2 words, since the
+        // Plex section search only matches titles.
+        for (query in plan.seedQueries) {
+            val found = legacySeedCandidates(query)
+                .firstNotNullOfOrNull { candidate -> source.searchTracks(candidate, 10).firstOrNull() }
+            if (found == null) {
                 emitLog("Seed not found: $query")
             } else {
-                seeds += best
-                emitLog("Seed: ${best.title} - ${best.artist}")
+                addSeed(found)
             }
         }
 
@@ -338,14 +374,15 @@ class AiPlaylistEngine(
     }
 
     private fun dedupe(tracks: List<Track>): List<Track> {
-        val seen = mutableSetOf<String>()
-        return tracks.filter { seen.add(it.id) }
+        val seenIds = mutableSetOf<String>()
+        val seenSongs = mutableSetOf<String>()
+        return tracks.filter { track ->
+            seenIds.add(track.id) && seenSongs.add(songKey(track))
+        }
     }
 
-    private fun matchesQuery(track: Track, query: String): Boolean {
-        val q = query.normalize()
-        return q.contains(track.title.normalize()) && q.contains(track.artist.normalize())
-    }
+    /** Same song in another recording/album: normalized title plus normalized artist. */
+    private fun songKey(track: Track): String = track.title.normalize() + "|" + track.artist.normalize()
 
     private fun validateSelection(
         selection: LlmSelection,
@@ -358,6 +395,7 @@ class AiPlaylistEngine(
         val dropped = mutableListOf<String>()
         val picked = ArrayList<Track>(selection.items.size)
         val seen = mutableSetOf<String>()
+        val seenSongs = mutableSetOf<String>()
         for (item in selection.items) {
             val id = item.id.trim().trim('"', '\'')
             val track = byId[id]
@@ -366,6 +404,8 @@ class AiPlaylistEngine(
                 continue
             }
             if (!seen.add(track.id)) continue
+            // Same song in another recording/album: keep the first occurrence.
+            if (!seenSongs.add(songKey(track))) continue
             picked += track
         }
         if (dropped.isEmpty()) {
@@ -445,9 +485,28 @@ class AiPlaylistEngine(
         message: String,
     ) : Exception(message)
 
-    private companion object {
+    internal companion object {
         const val MinCandidates = 5
         const val MinValidTracks = 5
         const val MaxCurateCandidates = 300
+
+        /** Legacy seed query variants, tried in order: full string, " - " / " by " prefix, shorter word prefixes. */
+        internal fun legacySeedCandidates(query: String): List<String> {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            val words = trimmed.split(' ').filter { it.isNotEmpty() && it != "-" }
+            return buildList {
+                add(trimmed)
+                if (trimmed.contains(" - ")) add(trimmed.substringBefore(" - ").trim())
+                Regex("\\s+by\\s+", RegexOption.IGNORE_CASE).find(trimmed)?.let {
+                    add(trimmed.substring(0, it.range.first).trim())
+                }
+                var size = words.size - 1
+                while (size >= 2) {
+                    add(words.take(size).joinToString(" "))
+                    size--
+                }
+            }.filter { it.isNotBlank() }.distinct()
+        }
     }
 }

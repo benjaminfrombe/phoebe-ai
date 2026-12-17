@@ -16,6 +16,7 @@ class LibraryCandidateRetrieverTest {
         private val vocab: AiVocabulary,
         private val nearestMap: Map<String, List<Pair<String, Double>>> = emptyMap(),
         private val searchResults: Map<String, List<Track>> = emptyMap(),
+        private val tagResults: Map<Pair<AiTagKind, String>, List<Track>> = emptyMap(),
     ) : AiLibrarySource {
         override suspend fun allTracks(): List<Track> = tracks
         override suspend fun vocabulary(): AiVocabulary = vocab
@@ -39,8 +40,9 @@ class LibraryCandidateRetrieverTest {
                 .take(limit)
                 .map { (id, d) -> AiScoredTrack(tracks.first { it.id == id }, d) }
 
-        override suspend fun tracksByTag(kind: AiTagKind, value: String, limit: Int): List<Track> =
-            tracks
+        override suspend fun tracksByTag(kind: AiTagKind, value: String, limit: Int): List<Track> {
+            tagResults[kind to value]?.let { return it.take(limit) }
+            return tracks
                 .filter {
                     when (kind) {
                         AiTagKind.Genre -> it.genre?.equals(value, ignoreCase = true) == true
@@ -49,6 +51,7 @@ class LibraryCandidateRetrieverTest {
                     }
                 }
                 .take(limit)
+        }
     }
 
     // ---------------------------------------------------------------- fixtures
@@ -156,8 +159,8 @@ class LibraryCandidateRetrieverTest {
         assertTrue(ids.indexOf("n1") < ids.indexOf("n2"))
         assertEquals(0.05, set.distances["n3"])
         assertEquals(0.10, set.distances["n1"])
-        // Soul/Funk tags used when present in the vocabulary.
-        assertTrue(logs.any { it.startsWith("Tag Genre: Soul") || it.startsWith("Tag Genre: Funk") })
+        // Mood tags from the intent table are used when present in the vocabulary.
+        assertTrue(logs.any { it.startsWith("Tag Mood: Relaxed") || it.startsWith("Tag Mood: Sensual") })
         // BPM text did not break anything (no accidental era filter).
         assertTrue(logs.none { it.startsWith("Era:") })
     }
@@ -252,6 +255,76 @@ class LibraryCandidateRetrieverTest {
         assertTrue(set.seeds.isNotEmpty())
         assertTrue(set.seeds.all { it.artist == "Stromae" })
         assertTrue(logs.any { it.startsWith("Tag Mood: Relaxed") })
+    }
+
+    @Test
+    fun calmSynonymMatchesSlashSeparatedVocabularyName() = runTest {
+        val vocab = AiVocabulary(
+            genres = listOf("Ambient"),
+            moods = listOf("Calm/Peaceful", "Gentle", "Relaxed"),
+        )
+        val calmTracks = listOf(
+            track("calm1", "Peaceful One", "Calm Artist", 2001, genre = "Ambient", mood = "Calm/Peaceful"),
+            track("calm2", "Peaceful Two", "Other Artist", 2002, genre = "Ambient", mood = "Calm/Peaceful"),
+        )
+        val source = FakeSource(
+            library + calmTracks,
+            vocab,
+            tagResults = mapOf((AiTagKind.Mood to "Calm/Peaceful") to calmTracks),
+        )
+
+        val (set, logs) = run("calm music for the evening", source)
+
+        assertTrue(logs.any { it.startsWith("Tag Mood: Calm/Peaceful") }, "logs were $logs")
+        assertTrue(set.candidates.any { it.id == "calm1" })
+        assertTrue(set.candidates.any { it.id == "calm2" })
+    }
+
+    @Test
+    fun artistExpandedGenreTagsFeedCandidates() = runTest {
+        val vocab = AiVocabulary(genres = listOf("Jazz"))
+        val jazzTracks = listOf(
+            track("jz1", "Waltz for Debby", "Bill Evans", 1961),
+            track("jz2", "Goodbye Pork Pie Hat", "Charles Mingus", 1959),
+        )
+        val source = FakeSource(
+            library + jazzTracks,
+            vocab,
+            tagResults = mapOf((AiTagKind.Genre to "Jazz") to jazzTracks),
+        )
+
+        val (set, logs) = run("jazz for a rainy afternoon", source)
+
+        assertTrue(logs.any { it.startsWith("Tag Genre: Jazz") })
+        assertTrue(set.candidates.any { it.id == "jz1" })
+        assertTrue(set.candidates.any { it.id == "jz2" })
+    }
+
+    @Test
+    fun duplicateTitleAndArtistKeepsOnlyFirstOccurrence() = runTest {
+        val dup1 = track("dup1", "Same Song", "Same Artist", 1990, genre = "Rock")
+        val dup2 = track("dup2", "Same Song", "Same Artist", 2001, genre = "Rock")
+        val source = FakeSource(library + listOf(dup1, dup2), broadVocab)
+
+        val (set, _) = run("rock songs", source)
+
+        assertTrue(set.candidates.any { it.id == "dup1" })
+        assertFalse(set.candidates.any { it.id == "dup2" }, "same title+artist must be deduped")
+    }
+
+    @Test
+    fun duplicateSeedRecordingsKeepLowestIdAndLogOnce() = runTest {
+        val recordings = listOf(
+            track("s3", "Sexual Healing", "Marvin Gaye", 1982),
+            track("s1", "Sexual Healing", "Marvin Gaye", 1982),
+            track("s2", "Sexual Healing", "Marvin Gaye", 1982),
+        )
+        val (set, logs) = run("slow groove songs like Sexual Healing", FakeSource(library + recordings, broadVocab))
+
+        val healingSeeds = set.seeds.filter { it.title == "Sexual Healing" && it.artist == "Marvin Gaye" }
+        assertEquals(1, healingSeeds.size, "same song in several recordings must yield one seed")
+        assertEquals("s1", healingSeeds.single().id)
+        assertEquals(1, logs.count { it.startsWith("Seed: Sexual Healing - Marvin Gaye") })
     }
 
     @Test
