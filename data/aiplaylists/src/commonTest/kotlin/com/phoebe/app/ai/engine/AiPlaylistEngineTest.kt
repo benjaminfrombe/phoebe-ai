@@ -58,7 +58,7 @@ class AiPlaylistEngineTest {
 
     private fun engine(
         source: AiLibrarySource,
-        retriever: CandidateRetriever = CandidateRetriever { _, _ -> CandidateSet(emptyList()) },
+        retriever: CandidateRetriever = CandidateRetriever { _, _, _ -> CandidateSet(emptyList()) },
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData =
             respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5")))),
     ): Pair<AiPlaylistEngine, MockEngine> {
@@ -184,7 +184,7 @@ class AiPlaylistEngineTest {
         val candidates = tracks.take(5)
         val (engine, _) = engine(
             FakeAiLibrarySource(tracks),
-            retriever = CandidateRetriever { _, _ -> CandidateSet(candidates) },
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(candidates) },
             handler = respondJson(chatBody(selectionJson(listOf("1", "6", "2", "3", "4", "5")))),
         )
 
@@ -199,7 +199,7 @@ class AiPlaylistEngineTest {
         val tracks = (1..4).map { testTrack("$it") }
         val (engine, mockEngine) = engine(
             FakeAiLibrarySource(tracks),
-            retriever = CandidateRetriever { _, _ -> CandidateSet(tracks) },
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks) },
         )
 
         val failed = eventsOf(engine, curateRequest()).filterIsInstance<AiPlaylistEvent.Failed>().single()
@@ -212,7 +212,7 @@ class AiPlaylistEngineTest {
         val tracks = (1..6).map { testTrack("$it") }
         val (engine, _) = engine(
             FakeAiLibrarySource(tracks),
-            retriever = CandidateRetriever { _, log ->
+            retriever = CandidateRetriever { _, _, log ->
                 log("step A")
                 log("step B")
                 CandidateSet(tracks)
@@ -584,7 +584,7 @@ class AiPlaylistEngineTest {
         val failure = eventsOf(
             engine(
                 FakeAiLibrarySource(tracks),
-                retriever = CandidateRetriever { _, _ -> CandidateSet(tracks.take(2)) },
+                retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks.take(2)) },
             ).first,
             curateRequest(),
         )
@@ -648,7 +648,7 @@ class AiPlaylistEngineTest {
         )
         val (engine, _) = engine(
             FakeAiLibrarySource(tracks),
-            retriever = CandidateRetriever { _, _ -> CandidateSet(tracks) },
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks) },
             handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6", "7")))),
         )
 
@@ -764,6 +764,53 @@ class AiPlaylistEngineTest {
         val keys = completed.result.tracks.map { artistKey(it) }
         keys.zipWithNext().forEach { (a, b) -> assertTrue(a != b, "no adjacent same-artist tracks expected") }
         assertTrue(completed.result.planLog.any { it.contains("Artist spread: 2 adjacent same-artist pairs before, 0 after") })
+    }
+
+    @Test
+    fun curateUniqueArtistsBackfillsToTargetFromCandidates() = runTest {
+        val tracks = (1..40).map { testTrack("t$it", artist = "Unique Artist $it") }
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks) },
+            handler = respondJson(chatBody(selectionJson(listOf("t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8")))),
+        )
+
+        val completed = eventsOf(engine, curateRequestUnique()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        val ids = completed.result.trackIds()
+        assertEquals(40, ids.size, "playlist must be backfilled to the target count")
+        assertEquals(40, ids.toSet().size)
+        assertEquals(40, completed.result.tracks.map { artistKey(it) }.toSet().size, "every track must have a distinct artist")
+        assertEquals(0, ArtistSpread.adjacentSameArtistCount(completed.result.tracks, ::artistKey))
+        assertTrue(completed.result.planLog.any { it.contains("Unique artists: backfilled 32 tracks from candidates") })
+    }
+
+    @Test
+    fun curateWithoutUniqueArtistsDoesNotBackfill() = runTest {
+        val tracks = (1..40).map { testTrack("t$it", artist = "Unique Artist $it") }
+        val (engine, _) = engine(
+            FakeAiLibrarySource(tracks),
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks) },
+            handler = respondJson(chatBody(selectionJson(listOf("t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8")))),
+        )
+
+        val completed = eventsOf(engine, curateRequest()).filterIsInstance<AiPlaylistEvent.Completed>().single()
+        assertEquals(listOf("t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"), completed.result.trackIds())
+        assertTrue(completed.result.planLog.none { it.contains("backfilled") })
+    }
+
+    @Test
+    fun curateUniqueArtistsPromptAsksForExactCountWithDistinctArtists() = runTest {
+        val tracks = (1..6).map { testTrack("$it") }
+        val (engine, mockEngine) = engine(
+            FakeAiLibrarySource(tracks),
+            retriever = CandidateRetriever { _, _, _ -> CandidateSet(tracks) },
+            handler = respondJson(chatBody(selectionJson(listOf("1", "2", "3", "4", "5", "6")))),
+        )
+
+        eventsOf(engine, curateRequestUnique())
+
+        val user = messagesFromBody(mockEngine.requestHistory[0].bodyText()).first { it.first == "user" }.second
+        assertTrue(user.contains("return exactly 40 tracks, each by a different artist"))
     }
 
     // ---------------------------------------------------------------- regenerate

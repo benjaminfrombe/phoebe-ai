@@ -107,9 +107,9 @@ class AiPromptsTest {
     @Test
     fun uniqueRulePresentOnlyWhenUniqueArtistsIsTrue() {
         val deepUser = AiPrompts.deepMessages(tracks, vocabulary, "p", 40, uniqueArtists = true)[1].content
-        assertTrue(deepUser.contains("Use each artist at most once in the playlist."))
+        assertTrue(deepUser.contains("Use each artist at most once in the playlist: return exactly 40 tracks, each by a different artist."))
         val curateUser = AiPrompts.curateMessages(tracks, "p", 40, uniqueArtists = true)[1].content
-        assertTrue(curateUser.contains("Use each artist at most once in the playlist."))
+        assertTrue(curateUser.contains("Use each artist at most once in the playlist: return exactly 40 tracks, each by a different artist."))
         val fastUser = AiPrompts.fastPlanMessages(vocabulary, "p", 40, uniqueArtists = true)[1].content
         assertTrue(fastUser.contains("Use each artist at most once in the playlist."))
         assertTrue(fastUser.contains("Seeds must all be by different artists."))

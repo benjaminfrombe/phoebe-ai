@@ -139,9 +139,14 @@ class LibraryCandidateRetrieverTest {
     private fun retriever(source: AiLibrarySource, maxCandidates: Int = 300) =
         LibraryCandidateRetriever(source, maxCandidates = maxCandidates)
 
-    private suspend fun run(prompt: String, source: AiLibrarySource, maxCandidates: Int = 300): Pair<CandidateSet, MutableList<String>> {
+    private suspend fun run(
+        prompt: String,
+        source: AiLibrarySource,
+        maxCandidates: Int = 300,
+        options: RetrievalOptions = RetrievalOptions(),
+    ): Pair<CandidateSet, MutableList<String>> {
         val logs = mutableListOf<String>()
-        val set = retriever(source, maxCandidates).retrieve(prompt) { logs.add(it) }
+        val set = retriever(source, maxCandidates).retrieve(prompt, options) { logs.add(it) }
         return set to logs
     }
 
@@ -335,5 +340,73 @@ class LibraryCandidateRetrieverTest {
         assertTrue(logs.last().startsWith("Candidates: "))
         assertTrue(logs.any { it.startsWith("Seed: Sexual Healing - Marvin Gaye") })
         assertTrue(logs.any { it.startsWith("Nearest for Sexual Healing: 3 tracks") })
+    }
+
+    // ---------------------------------------------------------------- unique artists
+
+    /** 30 artists x 3 tracks; only the first 3 artists carry the Rock genre tag. */
+    private val wideLibrary: List<Track> = (1..30).flatMap { artist ->
+        (1..3).map { index ->
+            track(
+                id = "w${artist}_$index",
+                title = "Wide Song ${artist}_$index",
+                artist = "Wide Artist $artist",
+                year = 2000 + index,
+                genre = if (artist <= 3) "Rock" else null,
+            )
+        }
+    }
+    private val wideVocab = AiVocabulary(genres = listOf("Rock"))
+
+    private fun distinctArtistsIn(set: CandidateSet): Int =
+        set.candidates.mapTo(mutableSetOf()) { LibraryCandidateRetriever.normalize(it.artist) }.size
+
+    @Test
+    fun uniqueArtistsWidensPoolToTwiceTargetDistinctArtists() = runTest {
+        val (set, logs) = run(
+            "rock songs",
+            FakeSource(wideLibrary, wideVocab),
+            options = RetrievalOptions(targetCount = 10, uniqueArtists = true),
+        )
+
+        // Goal is 2 x 10 = 20 distinct artists; the library has 30, so at least 20 must be reached.
+        val distinct = distinctArtistsIn(set)
+        assertTrue(distinct >= 20, "distinct artists in candidates was $distinct")
+        assertTrue(logs.any { it.startsWith("Unique artists: ") && it.contains("distinct artists in candidates (goal 20)") }, "logs were $logs")
+    }
+
+    @Test
+    fun uniqueArtistsCandidatesAreDeterministic() = runTest {
+        val source = FakeSource(wideLibrary, wideVocab)
+        val first = retriever(source).retrieve("rock songs", RetrievalOptions(targetCount = 10, uniqueArtists = true)) { }
+        val second = retriever(source).retrieve("rock songs", RetrievalOptions(targetCount = 10, uniqueArtists = true)) { }
+
+        assertEquals(first.candidates.map { it.id }, second.candidates.map { it.id })
+    }
+
+    @Test
+    fun uniqueArtistsRankingCapIsTwoPerArtist() = runTest {
+        val (set, _) = run(
+            "rock songs",
+            FakeSource(wideLibrary, wideVocab),
+            options = RetrievalOptions(targetCount = 10, uniqueArtists = true),
+        )
+
+        val maxPerArtist = set.candidates
+            .groupBy { LibraryCandidateRetriever.normalize(it.artist) }
+            .maxOf { it.value.size }
+        assertTrue(maxPerArtist <= LibraryCandidateRetriever.UNIQUE_PER_ARTIST_CAP, "max per artist was $maxPerArtist")
+    }
+
+    @Test
+    fun nonUniqueRunKeepsOriginalBehaviorAndSkipsUniqueWidening() = runTest {
+        val (set, logs) = run("rock songs", FakeSource(wideLibrary, wideVocab))
+
+        assertTrue(logs.none { it.startsWith("Unique artists:") }, "logs were $logs")
+        val maxPerArtist = set.candidates
+            .groupBy { LibraryCandidateRetriever.normalize(it.artist) }
+            .maxOf { it.value.size }
+        assertTrue(maxPerArtist <= LibraryCandidateRetriever.PER_ARTIST_CAP, "max per artist was $maxPerArtist")
+        assertTrue(set.candidates.isNotEmpty())
     }
 }

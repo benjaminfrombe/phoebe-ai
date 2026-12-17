@@ -41,9 +41,21 @@ data class AiPlaylistError(val kind: Kind, val message: String) {
     enum class Kind { NotConfigured, Llm, InvalidPlan, NoCandidates, TooFewTracks, Library, DeepModeUnavailable }
 }
 
+/** Retrieval tuning passed from the engine to the candidate retriever. */
+data class RetrievalOptions(
+    /** Requested playlist size; retrievers use it to size the candidate pool. */
+    val targetCount: Int = 40,
+    /** When true the retriever gathers enough distinct artists for one track per artist. */
+    val uniqueArtists: Boolean = false,
+)
+
 /** Deterministic candidate retrieval for curate mode (implemented by another task). */
 fun interface CandidateRetriever {
-    suspend fun retrieve(prompt: String, log: (String) -> Unit): CandidateSet
+    suspend fun retrieve(prompt: String, options: RetrievalOptions, log: (String) -> Unit): CandidateSet
+
+    /** Convenience overload for callers that do not pass retrieval options. */
+    suspend fun retrieve(prompt: String, log: (String) -> Unit): CandidateSet =
+        retrieve(prompt, RetrievalOptions(), log)
 }
 
 data class CandidateSet(

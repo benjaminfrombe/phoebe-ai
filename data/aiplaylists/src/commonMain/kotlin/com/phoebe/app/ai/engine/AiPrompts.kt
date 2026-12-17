@@ -129,7 +129,7 @@ object AiPrompts {
         appendLine("Playlist request: $prompt")
         appendLine("Number of tracks: $targetCount")
         if (uniqueArtists) {
-            appendLine("Use each artist at most once in the playlist.")
+            appendLine("Use each artist at most once in the playlist: return exactly $targetCount tracks, each by a different artist.")
         }
         previousContext(previous, prompt)?.let {
             appendLine()

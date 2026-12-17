@@ -100,7 +100,8 @@ class AiPlaylistEngine(
                     val candidates = coroutineScope {
                         val logChannel = Channel<String>(Channel.UNLIMITED)
                         val retrieverJob = async {
-                            val set = curateRetriever.retrieve(request.prompt) { logChannel.trySend(it) }
+                            val options = RetrievalOptions(request.targetCount, request.uniqueArtists)
+                            val set = curateRetriever.retrieve(request.prompt, options) { logChannel.trySend(it) }
                             logChannel.close()
                             set
                         }
@@ -123,7 +124,12 @@ class AiPlaylistEngine(
                     val messages = AiPrompts.curateMessages(capped, request.prompt, request.targetCount, request.previous, request.uniqueArtists)
                     val parsed = streamSelection(request, messages) { emit(it) }
                     val validated = validateSelection(parsed.selection, capped, request.targetCount, request.prompt, request.uniqueArtists, ::record)
-                    val spread = spreadAndLog(validated.tracks, ::emitLog)
+                    val filled = if (request.uniqueArtists) {
+                        backfillUniqueArtists(validated.tracks, capped, request.targetCount, ::record)
+                    } else {
+                        validated.tracks
+                    }
+                    val spread = spreadAndLog(filled, ::emitLog)
                     emitLog("Selected ${validated.tracks.size} of ${capped.size} candidates")
                     emit(
                         completed(
@@ -489,6 +495,39 @@ class AiPlaylistEngine(
             tracks = finalTracks,
             droppedIds = dropped,
         )
+    }
+
+    /**
+     * Unique-artists safety net: when the LLM selection plus validation left the playlist
+     * short of the target, top it up deterministically from unused candidates in retrieval
+     * rank order whose primary artist is not in the playlist yet. Returns the input list
+     * unchanged when the target is already met.
+     */
+    private fun backfillUniqueArtists(
+        tracks: List<Track>,
+        candidates: List<Track>,
+        targetCount: Int,
+        log: (String) -> Unit,
+    ): List<Track> {
+        if (tracks.size >= targetCount) return tracks
+        val result = tracks.toMutableList()
+        val seenIds = tracks.mapTo(mutableSetOf()) { it.id }
+        val seenSongs = tracks.mapTo(mutableSetOf()) { songKey(it) }
+        val artists = tracks.mapTo(mutableSetOf()) { artistKey(it) }
+        for (candidate in candidates) {
+            if (result.size >= targetCount) break
+            if (candidate.id in seenIds || songKey(candidate) in seenSongs) continue
+            val artist = artistKey(candidate)
+            if (artist.isNotEmpty() && artist in artists) continue
+            if (artist.isNotEmpty()) artists.add(artist)
+            seenIds.add(candidate.id)
+            seenSongs.add(songKey(candidate))
+            result.add(candidate)
+        }
+        if (result.size > tracks.size) {
+            log("Unique artists: backfilled ${result.size - tracks.size} tracks from candidates")
+        }
+        return result
     }
 
     private fun humanMessage(e: LlmException): String = when (e.kind) {

@@ -13,7 +13,13 @@ class LibraryCandidateRetriever(
     private val maxSeeds: Int = 5,
 ) : CandidateRetriever {
 
-    override suspend fun retrieve(prompt: String, log: (String) -> Unit): CandidateSet {
+    override suspend fun retrieve(
+        prompt: String,
+        options: RetrievalOptions,
+        log: (String) -> Unit,
+    ): CandidateSet {
+        val unique = options.uniqueArtists
+        val goal = if (unique) 2 * options.targetCount else Int.MAX_VALUE
         val tracks = source.allTracks()
         val vocab = source.vocabulary()
         log("Library: ${tracks.size} tracks, ${vocab.genres.size} genres, ${vocab.moods.size} moods, ${vocab.styles.size} styles")
@@ -103,15 +109,19 @@ class LibraryCandidateRetriever(
         var tagCount = 0
         var fallbackCount = 0
 
+        fun distinctArtists(): Int = candidates.values.mapTo(mutableSetOf()) { artistKey(it) }.size
+
+        val perArtistCap = if (unique) UNIQUE_PER_ARTIST_CAP else PER_ARTIST_CAP
+
         fun add(track: Track, exemptFromCap: Boolean): Boolean {
             if (candidates.size >= maxCandidates) return false
             if (track.id in candidates) return false
             // Same song in another recording/album: keep the first (closest/highest ranked).
             if (!seenSongs.add(songKey(track))) return false
-            val artist = normalize(track.artist)
-            if (!exemptFromCap) {
+            val artist = artistKey(track)
+            if (!exemptFromCap && !(unique && artist.isEmpty())) {
                 val count = artistCounts[artist] ?: 0
-                if (count >= PER_ARTIST_CAP) return false
+                if (count >= perArtistCap) return false
                 artistCounts[artist] = count + 1
             }
             candidates[track.id] = track
@@ -133,11 +143,72 @@ class LibraryCandidateRetriever(
             }
         }
 
+        // Keyword search on the prompt words: cheap, relevance-ordered widening.
         if (candidates.size < 30) {
             val query = normPrompt.split(' ').filter { it !in STOP_WORDS }.joinToString(" ").trim()
             if (query.isNotEmpty()) {
                 for (track in source.searchTracks(query, 50)) add(track, exemptFromCap = false)
             }
+        }
+
+        // Unique artists: widen the pool in order of relevance until the distinct-artist
+        // goal (2 x target) is met or the sources are exhausted.
+        if (unique && distinctArtists() < goal) {
+            // a. Tracks of artists that share a matched genre/mood/style tag: the tag hits
+            //    concentrate on few artists, but every artist with one matching track is a
+            //    plausible candidate source.
+            val taggedArtistKeys = tagHits.keys
+                .mapNotNull(tracksById::get)
+                .mapTo(mutableSetOf()) { artistKey(it) }
+            if (taggedArtistKeys.isNotEmpty()) {
+                val before = candidates.size
+                val pool = tracks.filter { artistKey(it) in taggedArtistKeys }.sortedBy { it.id }
+                for (track in applyEra(pool, era)) add(track, exemptFromCap = false)
+                log("Unique artists: tag-artist expansion +${candidates.size - before} tracks")
+            }
+        }
+        if (unique && distinctArtists() < goal) {
+            // b. Extra sonic expansion from the best-ranked candidates whose artist is not
+            //    yet a seed: bounded number of extra nearest calls.
+            val seedArtistKeys = seeds.values.mapTo(mutableSetOf()) { artistKey(it) }
+            val expansionSeeds = candidates.values
+                .filter { artistKey(it) !in seedArtistKeys }
+                .take(MAX_EXTRA_SONIC_SEEDS)
+            var extraCalls = 0
+            for (expansionSeed in expansionSeeds) {
+                if (distinctArtists() >= goal) break
+                val scored = source.nearest(expansionSeed.id, 50, 0.40)
+                extraCalls++
+                val found = mutableListOf<Pair<Track, Double>>()
+                for (s in scored) {
+                    val d = s.distance ?: continue
+                    if (s.track.id in candidates || s.track.id in seeds) continue
+                    val existing = distances[s.track.id]
+                    if (existing == null || d < existing) distances[s.track.id] = d
+                    found.add(s.track to d)
+                }
+                val before = candidates.size
+                for ((track, _) in found.sortedWith(compareBy({ it.second }, { it.first.id }))) {
+                    add(track, exemptFromCap = false)
+                }
+                log("Unique artists: extra nearest for ${expansionSeed.title}: +${candidates.size - before} tracks")
+            }
+            if (extraCalls > 0) log("Unique artists: $extraCalls extra sonic expansion calls")
+        }
+        if (unique && distinctArtists() < goal) {
+            // c. Keyword search on the prompt words (also when the pool is already large).
+            val query = normPrompt.split(' ').filter { it !in STOP_WORDS }.joinToString(" ").trim()
+            if (query.isNotEmpty()) {
+                val before = candidates.size
+                for (track in source.searchTracks(query, 100)) add(track, exemptFromCap = false)
+                log("Unique artists: keyword search +${candidates.size - before} tracks")
+            }
+        }
+
+        // Last resort: seeded shuffle over the (era-filtered) library. For non-unique
+        // requests this is the original fallback; for unique requests it only runs when
+        // the distinct-artist goal is still unmet after the relevance-ordered sources.
+        if (candidates.size < 30 || (unique && distinctArtists() < goal)) {
             val pool = if (era == null) tracks else tracks.filter { it.year == null || it.year in era.min..era.max }
             for (track in seededShuffle(pool, fnv1a(normPrompt))) add(track, exemptFromCap = false)
         }
@@ -146,6 +217,7 @@ class LibraryCandidateRetriever(
         fallbackCount = candidates.size - seedCount - sonicCount - tagCount
 
         log("Candidates: ${candidates.size} (seeds $seedCount, sonic $sonicCount, tag $tagCount, fallback $fallbackCount)")
+        if (unique) log("Unique artists: ${distinctArtists()} distinct artists in candidates (goal $goal)")
 
         return CandidateSet(
             candidates = candidates.values.toList(),
@@ -253,6 +325,12 @@ class LibraryCandidateRetriever(
 
     internal companion object {
         internal const val PER_ARTIST_CAP = 8
+
+        /** Per-artist cap during ranking when uniqueArtists is on: keep slots for many artists. */
+        internal const val UNIQUE_PER_ARTIST_CAP = 2
+
+        /** Bounded number of extra sonic expansion calls in unique-artist widening. */
+        internal const val MAX_EXTRA_SONIC_SEEDS = 12
         internal const val TAG_CAP = 8
         internal const val MAX_MOOD_TAGS = 4
 
