@@ -17,6 +17,7 @@ import com.phoebe.app.domain.NowPlayingVisualizerPreset
 import com.phoebe.app.domain.PersonalMixPreferences
 import com.phoebe.app.domain.PlexSession
 import com.phoebe.app.domain.StreamingPolicySettings
+import com.phoebe.app.domain.AiApiKeyStorage
 import com.phoebe.app.platform.SecureCredentialAvailability
 import com.phoebe.app.ui.PhoebeDesignSystem
 import com.phoebe.app.ui.HomeScreenLayoutMode
@@ -43,8 +44,8 @@ data class SettingsRouteState(
     val pairedDevices: List<com.phoebe.app.remote.PairedRemoteDevice> = emptyList(),
     val remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
     val aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
-    /** True right after a failed API key save (secure storage unavailable on this device). */
-    val aiPlaylistKeySaveFailed: Boolean = false,
+    /** Where the AI Playlists API key currently lives (SessionOnly = secure store write failed). */
+    val aiPlaylistApiKeyStorage: AiApiKeyStorage = AiApiKeyStorage.None,
 )
 
 /** Result of the "Test connection" action for the AI Playlists section. */
@@ -214,7 +215,7 @@ fun SettingsDesktopRoute(
         onConnectRemoteControl = actions.onConnectRemoteControl,
         onDisconnectRemoteControl = actions.onDisconnectRemoteControl,
         aiPlaylistConnectionTest = state.aiPlaylistConnectionTest,
-        aiPlaylistKeySaveFailed = state.aiPlaylistKeySaveFailed,
+        aiPlaylistApiKeyStorage = state.aiPlaylistApiKeyStorage,
         onAiPlaylistEnabled = actions.onAiPlaylistEnabled,
         onAiPlaylistBaseUrl = actions.onAiPlaylistBaseUrl,
         onAiPlaylistModel = actions.onAiPlaylistModel,
@@ -308,7 +309,7 @@ fun SettingsMobileRoute(
         onConnectRemoteControl = actions.onConnectRemoteControl,
         onDisconnectRemoteControl = actions.onDisconnectRemoteControl,
         aiPlaylistConnectionTest = state.aiPlaylistConnectionTest,
-        aiPlaylistKeySaveFailed = state.aiPlaylistKeySaveFailed,
+        aiPlaylistApiKeyStorage = state.aiPlaylistApiKeyStorage,
         onAiPlaylistEnabled = actions.onAiPlaylistEnabled,
         onAiPlaylistBaseUrl = actions.onAiPlaylistBaseUrl,
         onAiPlaylistModel = actions.onAiPlaylistModel,

@@ -276,7 +276,7 @@ internal data class SettingsUiState(
     val remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
     val aiPlaylistConnectionTest: com.phoebe.app.feature.settings.AiPlaylistConnectionTestState =
         com.phoebe.app.feature.settings.AiPlaylistConnectionTestState.Idle,
-    val aiPlaylistKeySaveFailed: Boolean = false,
+    val aiPlaylistApiKeyStorage: com.phoebe.app.domain.AiApiKeyStorage = com.phoebe.app.domain.AiApiKeyStorage.None,
 )
 
 internal data class SettingsActions(

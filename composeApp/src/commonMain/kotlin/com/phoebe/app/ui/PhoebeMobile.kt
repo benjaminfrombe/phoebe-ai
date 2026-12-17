@@ -420,7 +420,7 @@ internal fun MobileBrowseShell(
     onDisconnectRemoteControl: () -> Unit = {},
     aiPlaylistConnectionTest: com.phoebe.app.feature.settings.AiPlaylistConnectionTestState =
         com.phoebe.app.feature.settings.AiPlaylistConnectionTestState.Idle,
-    aiPlaylistKeySaveFailed: Boolean = false,
+    aiPlaylistApiKeyStorage: com.phoebe.app.domain.AiApiKeyStorage = com.phoebe.app.domain.AiApiKeyStorage.None,
     onAiPlaylistEnabled: (Boolean) -> Unit = {},
     onAiPlaylistBaseUrl: (String) -> Unit = {},
     onAiPlaylistModel: (String) -> Unit = {},
@@ -674,7 +674,7 @@ internal fun MobileBrowseShell(
                         pairedDevices = pairedDevices,
                         remoteControlClientState = remoteControlClientState,
                         aiPlaylistConnectionTest = aiPlaylistConnectionTest,
-                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
+                        aiPlaylistApiKeyStorage = aiPlaylistApiKeyStorage,
                         initialCategory = if (section == BrowseSection.Downloads) {
                             SettingsCategory.Downloads
                         } else {

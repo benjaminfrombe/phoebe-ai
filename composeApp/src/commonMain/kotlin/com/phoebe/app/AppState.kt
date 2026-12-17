@@ -10,8 +10,10 @@ import com.phoebe.app.domain.AudioProcessingCapabilities
 import com.phoebe.app.domain.AudioProcessingSettings
 import com.phoebe.app.domain.DownloadPolicySettings
 import com.phoebe.app.domain.StreamingPolicySettings
-import com.phoebe.app.feature.settings.AiPlaylistConnectionTestState
+import com.phoebe.app.domain.AiApiKeySaveResult
+import com.phoebe.app.domain.AiApiKeyStorage
 import com.phoebe.app.domain.EventSettings
+import com.phoebe.app.feature.settings.AiPlaylistConnectionTestState
 import com.phoebe.app.domain.Artist
 import com.phoebe.app.domain.CatalogSnapshot
 import com.phoebe.app.domain.CollectionFacet
@@ -33,6 +35,7 @@ import com.phoebe.app.domain.NowPlayingVisualizerPreset
 import com.phoebe.app.domain.Playlist
 import com.phoebe.app.domain.PlayHistoryKind
 import com.phoebe.app.domain.PlaybackQueueOrigin
+import com.phoebe.app.domain.toCatalogIdentity
 import com.phoebe.app.domain.PlayerQueueSnapshot
 import com.phoebe.app.domain.PlayerState
 import com.phoebe.app.domain.PlayerTimelineState
@@ -288,8 +291,8 @@ class AppState(
     val listenBrainzCredentialAvailability = dependencies.listenBrainzAccountRepository.storageAvailability
     private val mutableAiPlaylistConnectionTest = MutableStateFlow<AiPlaylistConnectionTestState>(AiPlaylistConnectionTestState.Idle)
     val aiPlaylistConnectionTest: StateFlow<AiPlaylistConnectionTestState> = mutableAiPlaylistConnectionTest.asStateFlow()
-    private val mutableAiPlaylistKeySaveFailed = MutableStateFlow(false)
-    val aiPlaylistKeySaveFailed: StateFlow<Boolean> = mutableAiPlaylistKeySaveFailed.asStateFlow()
+    private val mutableAiPlaylistApiKeyStorage = MutableStateFlow<AiApiKeyStorage>(AiApiKeyStorage.None)
+    val aiPlaylistApiKeyStorage: StateFlow<AiApiKeyStorage> = mutableAiPlaylistApiKeyStorage.asStateFlow()
     private val mutablePersistEqualizerSettings = MutableStateFlow(false)
     private val mutableEqualizerProfile = MutableStateFlow(EqualizerProfile.Default.normalized())
     val equalizerProfile: StateFlow<EqualizerProfile> = mutableEqualizerProfile.asStateFlow()
@@ -3915,16 +3918,18 @@ class AppState(
     }
 
     fun saveAiPlaylistApiKey(key: String) = scope.launch {
-        mutableAiPlaylistKeySaveFailed.value = false
         mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Idle
-        val saved = dependencies.aiPlaylistConfigRepository.saveApiKey(key)
-        mutableAiPlaylistKeySaveFailed.value = !saved
+        when (val result = dependencies.aiPlaylistConfigRepository.saveApiKey(key)) {
+            is AiApiKeySaveResult.Stored -> mutableAiPlaylistApiKeyStorage.value = AiApiKeyStorage.Secure
+            is AiApiKeySaveResult.SessionOnly -> mutableAiPlaylistApiKeyStorage.value = AiApiKeyStorage.SessionOnly(result.reason)
+            AiApiKeySaveResult.Rejected -> mutableAiPlaylistApiKeyStorage.value = AiApiKeyStorage.None
+        }
     }
 
     fun clearAiPlaylistApiKey() = scope.launch {
-        mutableAiPlaylistKeySaveFailed.value = false
         mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Idle
         dependencies.aiPlaylistConfigRepository.clearApiKey()
+        mutableAiPlaylistApiKeyStorage.value = AiApiKeyStorage.None
     }
 
     fun testAiPlaylistConnection() = scope.launch {
@@ -3953,7 +3958,9 @@ class AppState(
                 session = session.value,
                 hasEnabledLocalFolders = hasEnabledLocalFolders(),
                 title = title,
-                initialTracks = tracks,
+                // AI result tracks carry bare ratingKeys; playlist mutations expect the
+                // merged-catalog identity form (plex:<ratingKey>), same as catalog tracks.
+                initialTracks = tracks.map { it.toCatalogIdentity(MediaProviderType.Plex.catalogPrefix) },
             )
             result.playlist?.let {
                 // Captured for the AI smoke driver (T5c) so it can delete the test playlist again.
@@ -3961,7 +3968,9 @@ class AppState(
                 Result.success(it.title)
             } ?: Result.failure(Exception(result.message ?: "Couldn't create playlist '$title'."))
         },
-        playTracks = { tracks -> playTracks(tracks) },
+        playTracks = { tracks ->
+            playTracks(tracks.map { it.toCatalogIdentity(MediaProviderType.Plex.catalogPrefix) })
+        },
         clock = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     )
 

@@ -34,3 +34,23 @@ data class AiPlaylistSettings(
         const val DeepModeMaxTracks = 10_000
     }
 }
+
+/** Where the AI Playlists API key currently lives. The key itself is never exposed here. */
+sealed interface AiApiKeyStorage {
+    data object None : AiApiKeyStorage
+    data object Secure : AiApiKeyStorage
+
+    /** Secure storage write failed; the key is held in memory for the current app session only. */
+    data class SessionOnly(val reason: String) : AiApiKeyStorage
+}
+
+/** Outcome of saving an API key. */
+sealed interface AiApiKeySaveResult {
+    data object Stored : AiApiKeySaveResult
+
+    /** Secure storage write failed; the key is kept in memory for this session only. */
+    data class SessionOnly(val reason: String) : AiApiKeySaveResult
+
+    /** Blank input; nothing was stored. */
+    data object Rejected : AiApiKeySaveResult
+}

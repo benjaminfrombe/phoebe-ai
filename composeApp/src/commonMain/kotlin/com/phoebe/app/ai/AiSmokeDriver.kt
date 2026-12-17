@@ -2,6 +2,7 @@ package com.phoebe.app.ai
 
 import com.phoebe.app.data.PlaylistService
 import com.phoebe.app.data.SessionRepository
+import com.phoebe.app.domain.AiApiKeySaveResult
 import com.phoebe.app.domain.isPlex
 import com.phoebe.app.feature.aiplaylists.AiPlaylistSaveState
 import com.phoebe.app.feature.aiplaylists.AiPlaylistsPhase
@@ -45,9 +46,7 @@ class AiSmokeDriver(
         sleep(ScreenSettleDelayMs)
         val ready = generateAndWait()
         if (ready == null) return
-        if (config.shouldSaveToPlex) {
-            saveAndCleanup(ready)
-        }
+        if (config.shouldSaveToPlex && !saveAndCleanup(ready)) return
         aiSmokeEmit("PHOEBE_AI_SMOKE_OK tracks=${ready.tracks.size}")
     }
 
@@ -90,8 +89,13 @@ class AiSmokeDriver(
         configRepository.setBaseUrl(config.llmBaseUrl)
         configRepository.setModel(config.llmModel)
         configRepository.setMode(config.aiMode)
-        val keySaved = configRepository.saveApiKey(config.llmApiKey)
-        if (!keySaved) fail("llm api key could not be stored in secure storage")
+        val keyResult = configRepository.saveApiKey(config.llmApiKey)
+        val keyStorageMarker = when (keyResult) {
+            is AiApiKeySaveResult.Stored -> "keyStorage=secure"
+            is AiApiKeySaveResult.SessionOnly ->
+                "keyStorage=session keyStorageReason=${singleLineSmokeValue(keyResult.reason)}"
+            AiApiKeySaveResult.Rejected -> fail("llm api key was blank")
+        }
         val deadline = nowMs() + SettingsTimeoutMs
         while (nowMs() < deadline && !controller.state.value.configured) {
             sleep(PollIntervalMs)
@@ -99,7 +103,7 @@ class AiSmokeDriver(
         if (!controller.state.value.configured) fail("ai settings did not become configured in time")
         aiSmokeEmit(
             "PHOEBE_AI_SMOKE_CONFIG model=${singleLineSmokeValue(config.llmModel)} mode=${config.aiMode.name} " +
-                "endpoint=${singleLineSmokeValue(config.llmBaseUrl)}",
+                "endpoint=${singleLineSmokeValue(config.llmBaseUrl)} $keyStorageMarker",
         )
     }
 
@@ -133,7 +137,8 @@ class AiSmokeDriver(
 
     // ---- Step e: save to Plex and delete the test playlist again ------------------------------
 
-    private suspend fun saveAndCleanup(ready: AiPlaylistsPhase.Ready) {
+    /** Returns true only when save and cleanup both succeeded; emits FAILED itself otherwise. */
+    private suspend fun saveAndCleanup(ready: AiPlaylistsPhase.Ready): Boolean {
         val title = "phoebe-ai test smoke ${smokeTimestamp(nowMs())}"
         controller.saveToPlex(title)
         var saved = false
@@ -147,14 +152,14 @@ class AiSmokeDriver(
                 }
                 is AiPlaylistSaveState.Failed -> {
                     aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=save-failed detail=${singleLineSmokeValue(saveState.message)}")
-                    break
+                    return false
                 }
                 else -> sleep(PollIntervalMs)
             }
         }
         if (!saved) {
-            aiSmokeEmit("PHOEBE_AI_SMOKE_CLEANUP deleted=false")
-            return
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=save-timeout timeoutMs=$SaveTimeoutMs")
+            return false
         }
         aiSmokeEmit("PHOEBE_AI_SMOKE_SAVED title=${singleLineSmokeValue(title)}")
         val playlist = savedPlaylist()
@@ -164,6 +169,11 @@ class AiSmokeDriver(
             deleted = message.startsWith("Deleted ")
         }
         aiSmokeEmit("PHOEBE_AI_SMOKE_CLEANUP deleted=$deleted")
+        if (!deleted) {
+            aiSmokeEmit("PHOEBE_AI_SMOKE_FAILED reason=cleanup-deleted-false")
+            return false
+        }
+        return true
     }
 
     private fun fail(message: String): Nothing = throw AiSmokeFailure(message)

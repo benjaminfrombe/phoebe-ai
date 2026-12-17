@@ -6,6 +6,8 @@ import com.phoebe.app.ai.llm.LlmErrorKind
 import com.phoebe.app.ai.llm.LlmException
 import com.phoebe.app.data.AppSettingsRepository
 import com.phoebe.app.data.db.phoebeDatabaseFromDriver
+import com.phoebe.app.domain.AiApiKeySaveResult
+import com.phoebe.app.domain.AiApiKeyStorage
 import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.domain.ListenBrainzCredentialStorageStatus
@@ -49,12 +51,15 @@ class AiPlaylistConfigRepositoryTest {
             status = ListenBrainzCredentialStorageStatus.PersistentSecure,
             description = "In-memory test store",
         ),
+        /** When set, write() throws with this message (simulating a Keychain failure). */
+        private val writeError: String? = null,
     ) : SecureCredentialStore {
         val values = mutableMapOf<SecureCredentialKey, String>()
 
         override suspend fun read(key: SecureCredentialKey): String? = values[key]
 
         override suspend fun write(key: SecureCredentialKey, value: String) {
+            if (writeError != null) throw IllegalStateException(writeError)
             values[key] = value
         }
 
@@ -94,11 +99,13 @@ class AiPlaylistConfigRepositoryTest {
         val (repo, _) = fixture(client = mockClient(jsonRespond("""{"choices":[]}""")), store = store)
 
         assertFalse(repo.currentSettings().apiKeyConfigured)
-        assertTrue(repo.saveApiKey("  sk-test-123  "))
+        assertEquals(AiApiKeySaveResult.Stored, repo.saveApiKey("  sk-test-123  "))
+        assertEquals(AiApiKeyStorage.Secure, repo.apiKeyStorage.first())
         assertTrue(repo.currentSettings().apiKeyConfigured)
         assertEquals("sk-test-123", store.values[SecureCredentialKey.AiPlaylistApiKey])
 
         repo.clearApiKey()
+        assertEquals(AiApiKeyStorage.None, repo.apiKeyStorage.first())
         assertFalse(repo.currentSettings().apiKeyConfigured)
         assertFalse(store.values.containsKey(SecureCredentialKey.AiPlaylistApiKey))
     }
@@ -107,16 +114,58 @@ class AiPlaylistConfigRepositoryTest {
     fun saveApiKeyWithBlankKeyClearsExistingKey() = runTest {
         val store = InMemorySecureCredentialStore()
         val (repo, _) = fixture(store = store)
-        repo.saveApiKey("old-key")
+        assertEquals(AiApiKeySaveResult.Stored, repo.saveApiKey("old-key"))
 
-        repo.saveApiKey("   ")
+        val result = repo.saveApiKey("   ")
 
+        assertEquals(AiApiKeySaveResult.Rejected, result)
+        assertEquals(AiApiKeyStorage.None, repo.apiKeyStorage.first())
         assertFalse(repo.currentSettings().apiKeyConfigured)
         assertFalse(store.values.containsKey(SecureCredentialKey.AiPlaylistApiKey))
     }
 
     @Test
-    fun unavailableStoreRejectsWriteAndKeepsFlagFalse() = runTest {
+    fun failedSecureWriteKeepsKeyInMemoryForSession() = runTest {
+        val store = InMemorySecureCredentialStore(
+            writeError = "Unable to store aiPlaylistApiKey in the iOS Keychain (OSStatus -34018).",
+        )
+        val (repo, _) = fixture(store = store)
+        repo.setEnabled(true)
+        repo.setBaseUrl("https://llm.example.test/v1")
+        repo.setModel("test-model")
+
+        val result = repo.saveApiKey("sk-session-key")
+
+        assertEquals(AiApiKeySaveResult.SessionOnly("Unable to store aiPlaylistApiKey in the iOS Keychain (OSStatus -34018)."), result)
+        val storage = repo.apiKeyStorage.first()
+        assertTrue(storage is AiApiKeyStorage.SessionOnly)
+        assertTrue(storage.reason.contains("OSStatus -34018"))
+        assertTrue(repo.currentSettings().apiKeyConfigured)
+        assertFalse(store.values.containsKey(SecureCredentialKey.AiPlaylistApiKey))
+        val endpoint = repo.endpoint()
+        assertNotNull(endpoint)
+        assertEquals("sk-session-key", endpoint.apiKey)
+    }
+
+    @Test
+    fun clearApiKeyClearsSessionKeyToo() = runTest {
+        val store = InMemorySecureCredentialStore(writeError = "Keychain write failed")
+        val (repo, _) = fixture(store = store)
+        repo.setEnabled(true)
+        repo.setBaseUrl("https://llm.example.test/v1")
+        repo.setModel("test-model")
+        assertEquals(AiApiKeySaveResult.SessionOnly("Keychain write failed"), repo.saveApiKey("sk-session-key"))
+        assertNotNull(repo.endpoint())
+
+        repo.clearApiKey()
+
+        assertEquals(AiApiKeyStorage.None, repo.apiKeyStorage.first())
+        assertNull(repo.endpoint())
+        assertFalse(repo.hasStoredApiKey())
+    }
+
+    @Test
+    fun unavailableStoreKeepsKeyInMemoryForSession() = runTest {
         val store = InMemorySecureCredentialStore(
             availability = SecureCredentialAvailability(
                 status = ListenBrainzCredentialStorageStatus.Unavailable,
@@ -124,10 +173,17 @@ class AiPlaylistConfigRepositoryTest {
             ),
         )
         val (repo, _) = fixture(store = store)
+        repo.setEnabled(true)
+        repo.setBaseUrl("https://llm.example.test/v1")
+        repo.setModel("test-model")
 
-        assertFalse(repo.saveApiKey("sk-test"))
-        assertFalse(repo.currentSettings().apiKeyConfigured)
+        val result = repo.saveApiKey("sk-test")
+
+        assertTrue(result is AiApiKeySaveResult.SessionOnly)
+        assertEquals(AiApiKeyStorage.SessionOnly("Secure storage is unavailable on this device"), repo.apiKeyStorage.first())
+        assertTrue(repo.currentSettings().apiKeyConfigured)
         assertFalse(store.values.containsKey(SecureCredentialKey.AiPlaylistApiKey))
+        assertEquals("sk-test", repo.endpoint()?.apiKey)
     }
 
     @Test

@@ -75,7 +75,7 @@ private class IosSecureCredentialStore : SecureCredentialStore {
             SecItemAdd(cfAttributes, null)
         }
         if (status != errSecSuccess) {
-            error("Unable to store ListenBrainz token in Keychain.")
+            error("Unable to store ${key.account} in the iOS Keychain (OSStatus $status).")
         }
     }
 

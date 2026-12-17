@@ -2369,6 +2369,20 @@ fun Track.canAddToLocalPlaylist(): Boolean = isLocalMediaPlayback()
 /** Remote playlists accept anything with a provider identity, including downloaded remote songs. */
 fun Track.canAddToPlexPlaylist(): Boolean = isRemoteLibraryTrack()
 
+/**
+ * Converts a provider-raw track (bare ids, e.g. a Plex ratingKey as returned by the AI engine)
+ * to the merged-catalog identity form used by [com.phoebe.app.sources.CatalogMerge.withPrefix]:
+ * id and parentAlbumId get the `prefix:` prefix. Idempotent: already-prefixed ids pass through
+ * unchanged.
+ */
+fun Track.toCatalogIdentity(prefix: String): Track {
+    val p = "$prefix:"
+    return copy(
+        id = if (id.startsWith(p)) id else p + id,
+        parentAlbumId = parentAlbumId?.let { if (it.startsWith(p)) it else p + it },
+    )
+}
+
 /** Liked Songs syncs by Plex identity, so downloaded Plex songs are still eligible. */
 fun Track.canTogglePlexLike(): Boolean = isRemoteLibraryTrack()
 

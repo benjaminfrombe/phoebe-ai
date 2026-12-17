@@ -215,7 +215,7 @@ internal fun DesktopPlayer(
     val settingsInitialCategory = settingsState.settingsInitialCategory
     val listenBrainzCredentialAvailability = settingsState.listenBrainzCredentialAvailability
     val aiPlaylistConnectionTest = settingsState.aiPlaylistConnectionTest
-    val aiPlaylistKeySaveFailed = settingsState.aiPlaylistKeySaveFailed
+    val aiPlaylistApiKeyStorage = settingsState.aiPlaylistApiKeyStorage
     val onNavigate = browseActions.onNavigate
     val onSearchQuery = browseActions.onSearchQuery
     val onLibraryFilter = browseActions.onLibraryFilter
@@ -993,7 +993,7 @@ internal fun DesktopPlayer(
                                             pairedDevices = settingsState.pairedDevices,
                                             remoteControlClientState = settingsState.remoteControlClientState,
                                             aiPlaylistConnectionTest = aiPlaylistConnectionTest,
-                                            aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
+                                            aiPlaylistApiKeyStorage = aiPlaylistApiKeyStorage,
                                         ),
                                         actions = SettingsRouteActions(
                                             onLightModeChange = onUseLightAppearanceChange,

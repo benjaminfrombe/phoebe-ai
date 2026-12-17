@@ -421,7 +421,7 @@ private fun PhoebeRootStateHolder(
     val playbackSnackbar by state.playbackSnackbar.collectAsState()
     val appUpdateState by state.appUpdateState.collectAsState()
     val aiPlaylistConnectionTest by state.aiPlaylistConnectionTest.collectAsState()
-    val aiPlaylistKeySaveFailed by state.aiPlaylistKeySaveFailed.collectAsState()
+    val aiPlaylistApiKeyStorage by state.aiPlaylistApiKeyStorage.collectAsState()
     val pendingUpdateInstallConfirmation by state.pendingUpdateInstallConfirmation.collectAsState()
     val decadeMixNotice by state.decadeMixNotice.collectAsState()
     val radioStations by state.radioStations.collectAsState()
@@ -2204,7 +2204,7 @@ private fun PhoebeRootStateHolder(
                         onOpenRemoteControl = { showDevicePicker = true },
                         onDisconnectRemoteControl = state::disconnectRemoteControl,
                         aiPlaylistConnectionTest = aiPlaylistConnectionTest,
-                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
+                        aiPlaylistApiKeyStorage = aiPlaylistApiKeyStorage,
                         onAiPlaylistEnabled = state::setAiPlaylistEnabled,
                         onAiPlaylistBaseUrl = state::setAiPlaylistBaseUrl,
                         onAiPlaylistModel = state::setAiPlaylistModel,
@@ -2671,7 +2671,7 @@ private fun PhoebeRootStateHolder(
                         pairedDevices = pairedDevices,
                         remoteControlClientState = remoteControlClientState,
                         aiPlaylistConnectionTest = aiPlaylistConnectionTest,
-                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
+                        aiPlaylistApiKeyStorage = aiPlaylistApiKeyStorage,
                     ),
                     settingsActions = SettingsActions(
                         onHomeSections = state::setHomeSections,

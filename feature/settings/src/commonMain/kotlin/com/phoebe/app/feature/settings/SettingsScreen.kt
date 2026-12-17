@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.phoebe.app.domain.AiApiKeyStorage
 import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.domain.AppSettings
@@ -201,7 +202,7 @@ fun SettingsDesktopView(
     onConnectRemoteControl: () -> Unit = {},
     onDisconnectRemoteControl: () -> Unit = {},
     aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
-    aiPlaylistKeySaveFailed: Boolean = false,
+    aiPlaylistApiKeyStorage: AiApiKeyStorage = AiApiKeyStorage.None,
     onAiPlaylistEnabled: (Boolean) -> Unit = {},
     onAiPlaylistBaseUrl: (String) -> Unit = {},
     onAiPlaylistModel: (String) -> Unit = {},
@@ -354,7 +355,7 @@ fun SettingsDesktopView(
                     SettingsCategory.AiPlaylists -> AiPlaylistsSettingsCard(
                         appSettings = appSettings,
                         connectionTest = aiPlaylistConnectionTest,
-                        keySaveFailed = aiPlaylistKeySaveFailed,
+                        keySaveFailed = aiPlaylistApiKeyStorage,
                         onEnabled = onAiPlaylistEnabled,
                         onBaseUrl = onAiPlaylistBaseUrl,
                         onModel = onAiPlaylistModel,
@@ -445,7 +446,7 @@ fun SettingsMobileView(
     onConnectRemoteControl: () -> Unit = {},
     onDisconnectRemoteControl: () -> Unit = {},
     aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
-    aiPlaylistKeySaveFailed: Boolean = false,
+    aiPlaylistApiKeyStorage: AiApiKeyStorage = AiApiKeyStorage.None,
     onAiPlaylistEnabled: (Boolean) -> Unit = {},
     onAiPlaylistBaseUrl: (String) -> Unit = {},
     onAiPlaylistModel: (String) -> Unit = {},
@@ -579,7 +580,7 @@ fun SettingsMobileView(
         AiPlaylistsSettingsCard(
             appSettings = appSettings,
             connectionTest = aiPlaylistConnectionTest,
-            keySaveFailed = aiPlaylistKeySaveFailed,
+            keySaveFailed = aiPlaylistApiKeyStorage,
             onEnabled = onAiPlaylistEnabled,
             onBaseUrl = onAiPlaylistBaseUrl,
             onModel = onAiPlaylistModel,
@@ -3266,7 +3267,7 @@ private fun RemoteControlSettingsCard(
 private fun AiPlaylistsSettingsCard(
     appSettings: AppSettings,
     connectionTest: AiPlaylistConnectionTestState,
-    keySaveFailed: Boolean,
+    keySaveFailed: AiApiKeyStorage,
     onEnabled: (Boolean) -> Unit,
     onBaseUrl: (String) -> Unit,
     onModel: (String) -> Unit,
@@ -3350,13 +3351,14 @@ private fun AiPlaylistsSettingsCard(
                 },
             )
         }
-        if (keySaveFailed) {
-            Text(
-                "Secure storage unavailable on this device",
-                color = PhoebeUi.accentLight,
+        when (keySaveFailed) {
+            is AiApiKeyStorage.SessionOnly -> Text(
+                "Secure storage unavailable: the key is kept for this session only.",
+                color = PhoebeUi.secondaryText,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            else -> {}
         }
         Spacer(Modifier.height(12.dp))
         Text("Mode", color = PhoebeUi.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)

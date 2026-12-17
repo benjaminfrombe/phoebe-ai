@@ -7,6 +7,8 @@ import com.phoebe.app.ai.llm.LlmException
 import com.phoebe.app.ai.llm.LlmMessage
 import com.phoebe.app.ai.llm.LlmRole
 import com.phoebe.app.data.AppSettingsRepository
+import com.phoebe.app.domain.AiApiKeySaveResult
+import com.phoebe.app.domain.AiApiKeyStorage
 import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.platform.SecureCredentialKey
@@ -15,9 +17,13 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlin.concurrent.Volatile
 
 /**
  * Persists the non-secret AI Playlists settings through [AppSettingsRepository] (JSON column on the
@@ -34,6 +40,15 @@ class AiPlaylistConfigRepository(
     /** Non-secret settings only; never carries the API key itself. */
     val settings: Flow<AiPlaylistSettings> =
         appSettingsRepository.settings.map { it.aiPlaylists }.distinctUntilChanged()
+
+    private val mutableApiKeyStorage = MutableStateFlow<AiApiKeyStorage>(AiApiKeyStorage.None)
+
+    /** Where the API key currently lives: nowhere, secure storage, or session memory only. */
+    val apiKeyStorage: StateFlow<AiApiKeyStorage> = mutableApiKeyStorage.asStateFlow()
+
+    /** Key held in memory when the secure store write fails; never persisted, lost on restart. */
+    @Volatile
+    private var sessionApiKey: String? = null
 
     fun currentSettings(): AiPlaylistSettings = appSettingsRepository.settings.value.aiPlaylists
 
@@ -57,24 +72,46 @@ class AiPlaylistConfigRepository(
         appSettingsRepository.updateAiPlaylistSettings { it.copy(targetTrackCount = count) }
     }
 
-    /** Stores the key in secure storage and sets `apiKeyConfigured = true`. Blank key = [clearApiKey]. Returns false if secure storage is unavailable (availability.canWrite == false). */
-    suspend fun saveApiKey(apiKey: String): Boolean {
+    /**
+     * Stores the key in secure storage and sets `apiKeyConfigured = true`. When the secure store
+     * write fails (or storage is unavailable) the key is kept in memory for the current app
+     * session only and [AiApiKeySaveResult.SessionOnly] is returned; the key is never written
+     * anywhere else. Blank key = [clearApiKey], returning [AiApiKeySaveResult.Rejected].
+     */
+    suspend fun saveApiKey(apiKey: String): AiApiKeySaveResult {
         val normalized = apiKey.trim()
         if (normalized.isEmpty()) {
             clearApiKey()
-            return secureCredentialStore.availability.canWrite
+            return AiApiKeySaveResult.Rejected
         }
-        if (!secureCredentialStore.availability.canWrite) {
-            appSettingsRepository.updateAiPlaylistSettings { it.copy(apiKeyConfigured = false) }
-            return false
+        val failureReason: String? = if (!secureCredentialStore.availability.canWrite) {
+            "Secure storage is unavailable on this device"
+        } else {
+            try {
+                secureCredentialStore.write(SecureCredentialKey.AiPlaylistApiKey, normalized)
+                null
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                error.message ?: "Secure storage write failed"
+            }
         }
-        secureCredentialStore.write(SecureCredentialKey.AiPlaylistApiKey, normalized)
+        if (failureReason != null) {
+            sessionApiKey = normalized
+            mutableApiKeyStorage.value = AiApiKeyStorage.SessionOnly(failureReason)
+            appSettingsRepository.updateAiPlaylistSettings { it.copy(apiKeyConfigured = true) }
+            return AiApiKeySaveResult.SessionOnly(failureReason)
+        }
+        sessionApiKey = null
+        mutableApiKeyStorage.value = AiApiKeyStorage.Secure
         appSettingsRepository.updateAiPlaylistSettings { it.copy(apiKeyConfigured = true) }
-        return true
+        return AiApiKeySaveResult.Stored
     }
 
-    /** Removes the stored key and flips `apiKeyConfigured` back to false. */
+    /** Removes the stored and session key and flips `apiKeyConfigured` back to false. */
     suspend fun clearApiKey() {
+        sessionApiKey = null
+        mutableApiKeyStorage.value = AiApiKeyStorage.None
         secureCredentialStore.delete(SecureCredentialKey.AiPlaylistApiKey)
         appSettingsRepository.updateAiPlaylistSettings { it.copy(apiKeyConfigured = false) }
     }
@@ -85,15 +122,18 @@ class AiPlaylistConfigRepository(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
 
-    /** True when an API key is actually stored in secure storage (not just flagged in settings). */
-    suspend fun hasStoredApiKey(): Boolean = storedApiKey() != null
+    /** The key that endpoint() should use: the session key when present, else the stored key. */
+    private suspend fun effectiveApiKey(): String? = sessionApiKey ?: storedApiKey()
 
-    /** Null unless enabled, baseUrl, model and a stored key are all present. */
+    /** True when an API key is available (stored in secure storage or held for this session). */
+    suspend fun hasStoredApiKey(): Boolean = effectiveApiKey() != null
+
+    /** Null unless enabled, baseUrl, model and an available key are all present. */
     suspend fun endpoint(): LlmEndpoint? {
         val current = currentSettings()
         if (!current.enabled || current.baseUrl.isBlank() || current.model.isBlank()) return null
-        if (!current.apiKeyConfigured || !hasStoredApiKey()) return null
-        val apiKey = storedApiKey() ?: return null
+        if (!current.apiKeyConfigured) return null
+        val apiKey = effectiveApiKey() ?: return null
         return LlmEndpoint(baseUrl = current.baseUrl, apiKey = apiKey, model = current.model)
     }
 
