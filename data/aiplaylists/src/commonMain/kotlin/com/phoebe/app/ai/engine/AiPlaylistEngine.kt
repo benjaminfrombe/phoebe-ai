@@ -1,0 +1,453 @@
+package com.phoebe.app.ai.engine
+
+import com.phoebe.app.ai.llm.LlmChatClient
+import com.phoebe.app.ai.llm.LlmErrorKind
+import com.phoebe.app.ai.llm.LlmException
+import com.phoebe.app.ai.llm.LlmMessage
+import com.phoebe.app.ai.llm.LlmStreamEvent
+import com.phoebe.app.ai.llm.LlmUsage
+import com.phoebe.app.domain.AiPlaylistMode
+import com.phoebe.app.domain.AiPlaylistSettings
+import com.phoebe.app.domain.Track
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+
+class AiPlaylistEngine(
+    private val llm: LlmChatClient,
+    private val source: AiLibrarySource,
+    private val curateRetriever: CandidateRetriever,
+    private val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
+) {
+
+    fun generate(request: AiPlaylistRequest): Flow<AiPlaylistEvent> = flow {
+        val startedAt = clock()
+        val logs = mutableListOf<String>()
+
+        fun record(message: String) {
+            logs.add(message)
+        }
+
+        suspend fun emitLog(message: String) {
+            record(message)
+            emit(AiPlaylistEvent.Log(message))
+        }
+
+        suspend fun fail(error: AiPlaylistError) {
+            emit(AiPlaylistEvent.Failed(error))
+        }
+
+        fun completed(result: AiPlaylistResult): AiPlaylistEvent.Completed =
+            AiPlaylistEvent.Completed(result.copy(planLog = logs.toList()))
+
+        if (request.prompt.isBlank()) {
+            fail(AiPlaylistError(AiPlaylistError.Kind.NotConfigured, "The playlist prompt is empty."))
+            return@flow
+        }
+        with(request.endpoint) {
+            if (baseUrl.isBlank() || apiKey.isBlank() || model.isBlank()) {
+                fail(AiPlaylistError(AiPlaylistError.Kind.NotConfigured, "The LLM endpoint is not configured."))
+                return@flow
+            }
+        }
+
+        try {
+            when (request.mode) {
+                AiPlaylistMode.Deep -> {
+                    val tracks = source.allTracks()
+                    if (tracks.size > AiPlaylistSettings.DeepModeMaxTracks) {
+                        fail(
+                            AiPlaylistError(
+                                AiPlaylistError.Kind.DeepModeUnavailable,
+                                "Deep mode supports libraries up to ${AiPlaylistSettings.DeepModeMaxTracks} tracks " +
+                                    "and your library has ${tracks.size}. Use curate mode instead.",
+                            ),
+                        )
+                        return@flow
+                    }
+                    emitLog("Library: ${tracks.size} tracks")
+                    val messages = AiPrompts.deepMessages(tracks, source.vocabulary(), request.prompt, request.targetCount, request.previous)
+                    val parsed = streamSelection(request, messages) { emit(it) }
+                    val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, ::record)
+                    emitLog("Selected ${validated.tracks.size} of ${tracks.size} library tracks")
+                    emit(
+                        completed(
+                            AiPlaylistResult(
+                                title = validated.title,
+                                rationale = validated.rationale,
+                                tracks = validated.tracks,
+                                mode = AiPlaylistMode.Deep,
+                                planLog = emptyList(),
+                                usage = parsed.usage,
+                                elapsedMs = clock() - startedAt,
+                                candidateCount = tracks.size,
+                                droppedIds = validated.droppedIds,
+                                model = request.endpoint.model,
+                            ),
+                        ),
+                    )
+                }
+
+                AiPlaylistMode.Curate -> {
+                    val candidates = coroutineScope {
+                        val logChannel = Channel<String>(Channel.UNLIMITED)
+                        val retrieverJob = async {
+                            val set = curateRetriever.retrieve(request.prompt) { logChannel.trySend(it) }
+                            logChannel.close()
+                            set
+                        }
+                        for (line in logChannel) {
+                            emitLog(line)
+                        }
+                        retrieverJob.await()
+                    }
+                    if (candidates.candidates.size < MinCandidates) {
+                        fail(
+                            AiPlaylistError(
+                                AiPlaylistError.Kind.NoCandidates,
+                                "Only ${candidates.candidates.size} candidate tracks found; need at least $MinCandidates.",
+                            ),
+                        )
+                        return@flow
+                    }
+                    val capped = candidates.candidates.take(MaxCurateCandidates)
+                    emitLog("Candidates: ${capped.size} tracks")
+                    val messages = AiPrompts.curateMessages(capped, request.prompt, request.targetCount, request.previous)
+                    val parsed = streamSelection(request, messages) { emit(it) }
+                    val validated = validateSelection(parsed.selection, capped, request.targetCount, request.prompt, ::record)
+                    emitLog("Selected ${validated.tracks.size} of ${capped.size} candidates")
+                    emit(
+                        completed(
+                            AiPlaylistResult(
+                                title = validated.title,
+                                rationale = validated.rationale,
+                                tracks = validated.tracks,
+                                mode = AiPlaylistMode.Curate,
+                                planLog = emptyList(),
+                                usage = parsed.usage,
+                                elapsedMs = clock() - startedAt,
+                                candidateCount = capped.size,
+                                droppedIds = validated.droppedIds,
+                                model = request.endpoint.model,
+                            ),
+                        ),
+                    )
+                }
+
+                AiPlaylistMode.Fast -> {
+                    val vocabulary = source.vocabulary()
+                    val planResponse = completePlan(request)
+                    val rawPlan = LlmPlanParser.parseFastPlan(planResponse.content)
+                        ?: run {
+                            fail(AiPlaylistError(AiPlaylistError.Kind.InvalidPlan, "The LLM returned an unreadable playlist plan."))
+                            return@flow
+                        }
+                    val plan = sanitizePlan(rawPlan, vocabulary)
+                    emitLog(
+                        "Plan: ${plan.seedQueries.size} seeds, ${plan.genres.size} genres, " +
+                            "${plan.moods.size} moods, ${plan.styles.size} styles",
+                    )
+                    val outcome = executeFastPlan(request, plan, ::emitLog)
+                    if (outcome == null) {
+                        fail(AiPlaylistError(AiPlaylistError.Kind.NoCandidates, "No matching tracks found in the library."))
+                        return@flow
+                    }
+                    emit(
+                        completed(
+                            AiPlaylistResult(
+                                title = rawPlan.title?.takeIf { it.isNotBlank() } ?: fallbackTitle(request.prompt),
+                                rationale = rawPlan.rationale ?: "",
+                                tracks = outcome.tracks,
+                                mode = AiPlaylistMode.Fast,
+                                planLog = emptyList(),
+                                usage = planResponse.usage,
+                                elapsedMs = clock() - startedAt,
+                                candidateCount = outcome.candidateCount,
+                                model = request.endpoint.model,
+                            ),
+                        ),
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: EngineFailure) {
+            fail(AiPlaylistError(e.errorKind, e.message ?: "Playlist generation failed"))
+        } catch (e: LlmException) {
+            fail(AiPlaylistError(AiPlaylistError.Kind.Llm, humanMessage(e)))
+        } catch (e: Exception) {
+            fail(AiPlaylistError(AiPlaylistError.Kind.Library, e.message ?: "Library access failed"))
+        }
+    }.flowOn(Dispatchers.Default)
+
+    /** Streams a selection, forwarding deltas, and returns the parsed selection plus usage. */
+    private suspend fun streamSelection(
+        request: AiPlaylistRequest,
+        messages: List<LlmMessage>,
+        emit: suspend (AiPlaylistEvent) -> Unit,
+    ): ParsedSelection {
+        var usage: LlmUsage? = null
+        var text: String? = null
+        llm.stream(request.endpoint, messages).collect { event ->
+            when (event) {
+                is LlmStreamEvent.Delta -> emit(AiPlaylistEvent.LlmDelta(event.text))
+                is LlmStreamEvent.Completed -> {
+                    usage = event.completion.usage
+                    text = event.completion.content
+                }
+            }
+        }
+        val selection = LlmPlanParser.parseSelection(text.orEmpty())
+            ?: throw EngineFailure(AiPlaylistError.Kind.InvalidPlan, "The LLM returned an unreadable track selection.")
+        return ParsedSelection(selection, usage)
+    }
+
+    private suspend fun completePlan(request: AiPlaylistRequest): LlmUsageAndText {
+        val messages = AiPrompts.fastPlanMessages(source.vocabulary(), request.prompt, request.targetCount, request.previous)
+        return try {
+            val completion = llm.complete(request.endpoint, messages, jsonObjectResponse = true)
+            LlmUsageAndText(completion.content, completion.usage)
+        } catch (e: LlmException) {
+            if (e.kind == LlmErrorKind.Http) {
+                // Some servers reject response_format; retry once without it.
+                val completion = llm.complete(request.endpoint, messages, jsonObjectResponse = false)
+                LlmUsageAndText(completion.content, completion.usage)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun sanitizePlan(plan: FastPlanDto, vocabulary: AiVocabulary): SanitizedFastPlan {
+        val genreSet = vocabulary.genres.associateBy { it.normalize() }
+        val moodSet = vocabulary.moods.associateBy { it.normalize() }
+        val styleSet = vocabulary.styles.associateBy { it.normalize() }
+        return SanitizedFastPlan(
+            seedQueries = plan.seedQueries.map { it.trim() }.filter { it.isNotEmpty() }.take(8),
+            genres = plan.genres.mapNotNull { genreSet[it.normalize()] }.distinct(),
+            moods = plan.moods.mapNotNull { moodSet[it.normalize()] }.distinct(),
+            styles = plan.styles.mapNotNull { styleSet[it.normalize()] }.distinct(),
+            yearMin = plan.yearMin,
+            yearMax = plan.yearMax,
+            nearestPerSeed = plan.nearestPerSeed.coerceIn(5, 50),
+            maxDistance = plan.maxDistance.coerceIn(0.05, 0.6),
+            avoidArtists = plan.avoidArtists.map { it.trim() }.filter { it.isNotEmpty() },
+        )
+    }
+
+    private suspend fun executeFastPlan(
+        request: AiPlaylistRequest,
+        plan: SanitizedFastPlan,
+        emitLog: suspend (String) -> Unit,
+    ): FastOutcome? {
+        val seeds = mutableListOf<Track>()
+        for (query in plan.seedQueries) {
+            val results = source.searchTracks(query, 5)
+            val best = results.firstOrNull { matchesQuery(it, query) } ?: results.firstOrNull()
+            if (best == null) {
+                emitLog("Seed not found: $query")
+            } else {
+                seeds += best
+                emitLog("Seed: ${best.title} - ${best.artist}")
+            }
+        }
+
+        val neighbourQueues = seeds.map { seed ->
+            val neighbours = source.nearest(seed.id, plan.nearestPerSeed, plan.maxDistance)
+                .sortedBy { it.distance ?: Double.MAX_VALUE }
+                .map { it.track }
+            emitLog("Neighbours for ${seed.title}: ${neighbours.size}")
+            neighbours
+        }
+
+        val tagRequests = buildList {
+            plan.genres.forEach { add(AiTagKind.Genre to it) }
+            plan.moods.forEach { add(AiTagKind.Mood to it) }
+            plan.styles.forEach { add(AiTagKind.Style to it) }
+        }
+        data class TagHit(val track: Track, var count: Int = 0)
+        val tagHits = LinkedHashMap<String, TagHit>()
+        for ((kind, value) in tagRequests) {
+            val matches = source.tracksByTag(kind, value, 200)
+            emitLog("Tag $kind '$value': ${matches.size} matches")
+            matches.forEach { track ->
+                tagHits.getOrPut(track.id) { TagHit(track) }.count++
+            }
+        }
+
+        if (seeds.isEmpty() && tagHits.isEmpty()) {
+            val fallback = source.searchTracks(request.prompt, 50)
+            emitLog("Empty plan; fallback search '${request.prompt}': ${fallback.size} tracks")
+            if (fallback.isEmpty()) return null
+            val pool = dedupe(fallback).filter { passesFilters(it, isSeed = false, plan) }
+            return FastOutcome(applyArtistCap(pool, request.targetCount, perArtistCap = 3), pool.size)
+        }
+
+        // Tag candidates ranked by number of matched tags, ties broken by a prompt-seeded shuffle.
+        val rng = Random(request.prompt.hashCode())
+        val jitter = tagHits.keys.associateWith { rng.nextInt() }
+        val tagCandidates = tagHits.values
+            .sortedWith(compareByDescending<TagHit> { it.count }.thenBy { jitter[it.track.id] ?: 0 })
+            .map { it.track }
+
+        // Seeds first, then the seeds' neighbour lists interleaved round-robin, then tag matches.
+        val ordered = ArrayList<Track>()
+        ordered += seeds
+        val longestNeighbours = neighbourQueues.maxOfOrNull { it.size } ?: 0
+        for (index in 0 until longestNeighbours) {
+            for (queue in neighbourQueues) {
+                if (index < queue.size) ordered += queue[index]
+            }
+        }
+        ordered += tagCandidates
+
+        val seedIds = seeds.map { it.id }.toSet()
+        val pool = dedupe(ordered).filter { passesFilters(it, it.id in seedIds, plan) }
+        return FastOutcome(applyArtistCap(pool, request.targetCount, perArtistCap = 3), pool.size)
+    }
+
+    private fun passesFilters(track: Track, isSeed: Boolean, plan: SanitizedFastPlan): Boolean {
+        if (isSeed) return true
+        track.year?.let { year ->
+            plan.yearMin?.let { if (year < it) return false }
+            plan.yearMax?.let { if (year > it) return false }
+        }
+        val artist = track.artist.normalize()
+        return plan.avoidArtists.none { it.normalize() == artist }
+    }
+
+    private fun applyArtistCap(tracks: List<Track>, targetCount: Int, perArtistCap: Int): List<Track> {
+        val counts = mutableMapOf<String, Int>()
+        val result = ArrayList<Track>(targetCount)
+        for (track in tracks) {
+            if (result.size >= targetCount) break
+            val artist = track.artist.normalize()
+            val count = (counts[artist] ?: 0)
+            if (count >= perArtistCap) continue
+            counts[artist] = count + 1
+            result += track
+        }
+        return result
+    }
+
+    private fun dedupe(tracks: List<Track>): List<Track> {
+        val seen = mutableSetOf<String>()
+        return tracks.filter { seen.add(it.id) }
+    }
+
+    private fun matchesQuery(track: Track, query: String): Boolean {
+        val q = query.normalize()
+        return q.contains(track.title.normalize()) && q.contains(track.artist.normalize())
+    }
+
+    private fun validateSelection(
+        selection: LlmSelection,
+        candidates: List<Track>,
+        targetCount: Int,
+        prompt: String,
+        log: (String) -> Unit,
+    ): ValidatedSelection {
+        val byId = candidates.associateBy { it.id }
+        val dropped = mutableListOf<String>()
+        val picked = ArrayList<Track>(selection.items.size)
+        val seen = mutableSetOf<String>()
+        for (item in selection.items) {
+            val id = item.id.trim().trim('"', '\'')
+            val track = byId[id]
+            if (track == null) {
+                dropped += id
+                continue
+            }
+            if (!seen.add(track.id)) continue
+            picked += track
+        }
+        if (dropped.isEmpty()) {
+            log("LLM returned ${selection.items.size} ids, ${picked.size} valid")
+        } else {
+            log("LLM returned ${selection.items.size} ids, ${picked.size} valid, ${dropped.size} unknown dropped")
+        }
+        // Hard per-artist cap of 5.
+        val counts = mutableMapOf<String, Int>()
+        val capped = ArrayList<Track>(picked.size)
+        for (track in picked) {
+            val artist = track.artist.normalize()
+            val count = (counts[artist] ?: 0)
+            if (count >= 5) continue
+            counts[artist] = count + 1
+            capped += track
+        }
+        val finalTracks = capped.take(targetCount)
+        if (finalTracks.size < MinValidTracks) {
+            throw EngineFailure(
+                AiPlaylistError.Kind.TooFewTracks,
+                "Only ${finalTracks.size} valid tracks selected; need at least $MinValidTracks.",
+            )
+        }
+        return ValidatedSelection(
+            title = selection.title?.takeIf { it.isNotBlank() } ?: fallbackTitle(prompt),
+            rationale = selection.rationale ?: "",
+            tracks = finalTracks,
+            droppedIds = dropped,
+        )
+    }
+
+    private fun humanMessage(e: LlmException): String = when (e.kind) {
+        LlmErrorKind.Unauthorized -> "The LLM endpoint rejected the API key"
+        LlmErrorKind.Timeout -> "The LLM did not answer within 180 s"
+        LlmErrorKind.RateLimited -> "The LLM endpoint is rate limited. Try again in a moment."
+        LlmErrorKind.Network -> "Could not reach the LLM endpoint: ${e.message}"
+        LlmErrorKind.Http -> {
+            val status = e.httpStatus?.let { " (HTTP $it)" } ?: ""
+            "The LLM request failed$status: ${e.message}"
+        }
+        LlmErrorKind.InvalidResponse -> "The LLM returned an invalid response: ${e.message}"
+        LlmErrorKind.NotConfigured -> e.message ?: "LLM endpoint is not configured"
+    }
+
+    private fun fallbackTitle(prompt: String): String = prompt.trim().take(60)
+
+    private fun String.normalize(): String = trim().lowercase().map { char ->
+        when (char) {
+            'á', 'à', 'â', 'ä', 'ã', 'å' -> 'a'
+            'é', 'è', 'ê', 'ë' -> 'e'
+            'í', 'ì', 'î', 'ï' -> 'i'
+            'ó', 'ò', 'ô', 'ö', 'õ' -> 'o'
+            'ú', 'ù', 'û', 'ü' -> 'u'
+            'ñ' -> 'n'
+            'ç' -> 'c'
+            else -> char
+        }
+    }.joinToString("")
+
+    private class ParsedSelection(val selection: LlmSelection, val usage: LlmUsage?)
+
+    private class LlmUsageAndText(val content: String, val usage: LlmUsage?)
+
+    private class ValidatedSelection(
+        val title: String,
+        val rationale: String,
+        val tracks: List<Track>,
+        val droppedIds: List<String>,
+    )
+
+    private class FastOutcome(val tracks: List<Track>, val candidateCount: Int)
+
+    /** Internal control-flow exception for engine-level validation failures. */
+    private class EngineFailure(
+        val errorKind: AiPlaylistError.Kind,
+        message: String,
+    ) : Exception(message)
+
+    private companion object {
+        const val MinCandidates = 5
+        const val MinValidTracks = 5
+        const val MaxCurateCandidates = 300
+    }
+}

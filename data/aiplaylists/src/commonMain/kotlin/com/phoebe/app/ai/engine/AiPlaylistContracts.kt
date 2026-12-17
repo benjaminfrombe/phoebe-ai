@@ -1,0 +1,51 @@
+package com.phoebe.app.ai.engine
+
+import com.phoebe.app.ai.llm.LlmEndpoint
+import com.phoebe.app.ai.llm.LlmUsage
+import com.phoebe.app.domain.AiPlaylistMode
+import com.phoebe.app.domain.Track
+
+data class AiPlaylistRequest(
+    val prompt: String,
+    val mode: AiPlaylistMode,
+    val endpoint: LlmEndpoint,
+    val targetCount: Int = 40,
+    /** Set when the user regenerates with a modified prompt. */
+    val previous: AiPlaylistResult? = null,
+)
+
+data class AiPlaylistResult(
+    val title: String,
+    val rationale: String,
+    val tracks: List<Track>,
+    val mode: AiPlaylistMode,
+    val planLog: List<String>,
+    val usage: LlmUsage?,
+    val elapsedMs: Long,
+    val candidateCount: Int,
+    /** Ids the LLM returned that were not in the candidate list (hallucinations), dropped. */
+    val droppedIds: List<String> = emptyList(),
+    val model: String = "",
+)
+
+sealed interface AiPlaylistEvent {
+    data class Log(val message: String) : AiPlaylistEvent
+    data class LlmDelta(val text: String) : AiPlaylistEvent
+    data class Completed(val result: AiPlaylistResult) : AiPlaylistEvent
+    data class Failed(val error: AiPlaylistError) : AiPlaylistEvent
+}
+
+data class AiPlaylistError(val kind: Kind, val message: String) {
+    enum class Kind { NotConfigured, Llm, InvalidPlan, NoCandidates, TooFewTracks, Library, DeepModeUnavailable }
+}
+
+/** Deterministic candidate retrieval for curate mode (implemented by another task). */
+fun interface CandidateRetriever {
+    suspend fun retrieve(prompt: String, log: (String) -> Unit): CandidateSet
+}
+
+data class CandidateSet(
+    val candidates: List<Track>,
+    val seeds: List<Track> = emptyList(),
+    val distances: Map<String, Double> = emptyMap(),
+)

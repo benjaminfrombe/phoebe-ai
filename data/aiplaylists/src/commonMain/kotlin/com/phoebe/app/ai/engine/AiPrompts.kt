@@ -1,0 +1,145 @@
+package com.phoebe.app.ai.engine
+
+import com.phoebe.app.ai.llm.LlmMessage
+import com.phoebe.app.ai.llm.LlmRole
+import com.phoebe.app.domain.Track
+
+/** Pure prompt builders for AI playlist generation. All prompt text is English. */
+object AiPrompts {
+
+    private const val SELECTION_SCHEMA =
+        """{"title": "short playlist title", "rationale": "1-3 sentences explaining the choices", "tracks": [{"id": "<id from the list>", "reason": "why this track fits"}]}"""
+
+    private const val PLAN_SCHEMA =
+        """{"title": "short playlist title", "rationale": "1-3 sentences explaining the approach", "seedQueries": ["song title + artist"], "genres": [], "moods": [], "styles": [], "yearMin": null, "yearMax": null, "nearestPerSeed": 20, "maxDistance": 0.25, "avoidArtists": []}"""
+
+    fun deepMessages(
+        tracks: List<Track>,
+        vocabulary: AiVocabulary,
+        prompt: String,
+        targetCount: Int,
+        previous: AiPlaylistResult? = null,
+    ): List<LlmMessage> = listOf(
+        LlmMessage(LlmRole.System, selectionRules() + vocabularyBlock(vocabulary) + libraryBlock(tracks)),
+        LlmMessage(LlmRole.User, selectionUserBlock(prompt, targetCount, previous)),
+    )
+
+    fun curateMessages(
+        candidates: List<Track>,
+        prompt: String,
+        targetCount: Int,
+        previous: AiPlaylistResult? = null,
+    ): List<LlmMessage> = listOf(
+        LlmMessage(LlmRole.System, selectionRules()),
+        LlmMessage(LlmRole.User, buildString {
+            appendLine("Candidate tracks:")
+            candidates.forEach { appendLine(candidateLine(it)) }
+            appendLine()
+            append(selectionUserBlock(prompt, targetCount, previous))
+        }),
+    )
+
+    fun fastPlanMessages(
+        vocabulary: AiVocabulary,
+        prompt: String,
+        targetCount: Int,
+        previous: AiPlaylistResult? = null,
+    ): List<LlmMessage> = listOf(
+        LlmMessage(LlmRole.System, buildString {
+            appendLine("You are a music playlist curator for a personal music library.")
+            appendLine("You do not see the library itself. Instead you produce a retrieval plan that the app executes against the library.")
+            appendLine("Answer ONLY with a single JSON object matching this schema:")
+            appendLine(PLAN_SCHEMA)
+            appendLine("Field meanings:")
+            appendLine("- seedQueries: 3 to 8 well-known songs that match the request, written as \"song title + artist\". They should be songs likely present in a typical personal music library, and serve as sonic seeds.")
+            appendLine("- genres, moods, styles: copy values EXACTLY from the vocabulary lists below. Only use values that appear there. Leave a list empty when not relevant.")
+            appendLine("- yearMin, yearMax: optional release-year bounds, null when not relevant.")
+            appendLine("- nearestPerSeed: how many sonically similar tracks to pull per seed (5 to 50).")
+            appendLine("- maxDistance: similarity threshold, lower is more similar (0.05 to 0.6).")
+            appendLine("- avoidArtists: artists to exclude, empty when not requested.")
+            appendLine("Rules:")
+            appendLine("- Never invent genres, moods or styles that are not in the vocabulary lists.")
+            appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
+            appendLine("- The playlist title must be short and written in the language of the user's prompt.")
+            append(vocabularyBlock(vocabulary, maxEntries = 400))
+        }),
+        LlmMessage(LlmRole.User, planUserBlock(prompt, targetCount, previous)),
+    )
+
+    private fun selectionRules(): String = buildString {
+        appendLine("You are a music playlist curator for a personal music library.")
+        appendLine("You select tracks from the provided candidates. The app validates every id you return.")
+        appendLine("Answer ONLY with a single JSON object matching this schema:")
+        appendLine(SELECTION_SCHEMA)
+        appendLine("Rules:")
+        appendLine("- Use ONLY ids from the provided list. Never invent tracks or ids.")
+        appendLine("- No duplicate tracks.")
+        appendLine("- Prefer artist variety: at most 3 tracks per artist, unless the user explicitly asks for one artist.")
+        appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
+        appendLine("- The playlist title must be short and written in the language of the user's prompt.")
+    }
+
+    private fun libraryBlock(tracks: List<Track>): String = buildString {
+        appendLine()
+        appendLine("LIBRARY:")
+        tracks.forEach { appendLine(libraryLine(it)) }
+    }
+
+    private fun libraryLine(track: Track): String = buildString {
+        append(track.id)
+        append('\t')
+        append(track.title)
+        append(" - ")
+        append(track.artist)
+        track.year?.let { append(" ($it)") }
+    }
+
+    private fun candidateLine(track: Track): String = buildString {
+        append(track.id)
+        append('\t')
+        append(track.title)
+        append(" - ")
+        append(track.artist)
+        track.album.takeIf { it.isNotBlank() }?.let { append(" | ").append(it) }
+        track.year?.let { append(" | ").append(it) }
+        track.genre?.takeIf { it.isNotBlank() }?.let { append(" | ").append(it) }
+        track.mood?.takeIf { it.isNotBlank() }?.let { append(" | ").append(it) }
+    }
+
+    private fun vocabularyBlock(vocabulary: AiVocabulary, maxEntries: Int = Int.MAX_VALUE): String = buildString {
+        appendLine()
+        appendLine("Available genres: ${vocabulary.genres.take(maxEntries).joinToString(", ")}")
+        appendLine("Available moods: ${vocabulary.moods.take(maxEntries).joinToString(", ")}")
+        appendLine("Available styles: ${vocabulary.styles.take(maxEntries).joinToString(", ")}")
+    }
+
+    private fun selectionUserBlock(prompt: String, targetCount: Int, previous: AiPlaylistResult?): String = buildString {
+        appendLine("Playlist request: $prompt")
+        appendLine("Number of tracks: $targetCount")
+        previousContext(previous, prompt)?.let {
+            appendLine()
+            append(it)
+        }
+    }
+
+    private fun planUserBlock(prompt: String, targetCount: Int, previous: AiPlaylistResult?): String = buildString {
+        appendLine("Playlist request: $prompt")
+        appendLine("Number of tracks: $targetCount")
+        previousContext(previous, prompt)?.let {
+            appendLine()
+            append(it)
+        }
+    }
+
+    private fun previousContext(previous: AiPlaylistResult?, prompt: String): String? {
+        previous ?: return null
+        return buildString {
+            append("The user wants to modify the previous playlist '${previous.title}'. Previous tracks: ")
+            previous.tracks.take(50).forEachIndexed { index, track ->
+                if (index > 0) append("; ")
+                append("${track.title} - ${track.artist}")
+            }
+            append(" Modification request: $prompt.")
+        }
+    }
+}
