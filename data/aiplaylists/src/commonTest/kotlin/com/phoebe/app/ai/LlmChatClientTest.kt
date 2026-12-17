@@ -198,6 +198,22 @@ class LlmChatClientTest {
     }
 
     @Test
+    fun completeFlagsLengthTruncatedEmptyContentAsInvalidResponse() = runTest {
+        // Mirrors a reasoning model that spends its whole token budget on hidden reasoning:
+        // HTTP 200, finish_reason=length, empty content.
+        val (client, _) = client {
+            respondJson(
+                """{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}]}""",
+            )
+        }
+
+        val error = assertFailsWith<LlmException> { client.complete(endpoint, messages) }
+
+        assertEquals(LlmErrorKind.InvalidResponse, error.kind)
+        assertTrue(error.message!!.contains("finish_reason=length"))
+    }
+
+    @Test
     fun completeThrowsNotConfiguredWithoutSendingRequest() = runTest {
         val (client, engine) = client { respondJson(successBody()) }
 

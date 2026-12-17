@@ -153,7 +153,9 @@ class AiPlaylistConfigRepository(
                 endpoint = target,
                 messages = listOf(LlmMessage(LlmRole.User, ConnectionTestPrompt)),
                 temperature = 0.0,
-                maxTokens = 8,
+                // Reasoning models spend tokens on hidden reasoning before answering; a tiny
+                // budget (the old 8) makes them return empty content with finish_reason=length.
+                maxTokens = ConnectionTestMaxTokens,
                 timeoutMs = ConnectionTestTimeoutMs,
             )
             Result.success(completion.content.trim().take(MaxReplyChars))
@@ -173,11 +175,13 @@ class AiPlaylistConfigRepository(
         LlmErrorKind.Timeout -> "Connection timed out"
         LlmErrorKind.Http -> "HTTP ${error.httpStatus ?: "?"}: ${error.message}"
         LlmErrorKind.Network -> "Could not reach the endpoint: ${error.message}"
-        LlmErrorKind.InvalidResponse -> "Unexpected response from the endpoint"
+        // Surface the client's detail (e.g. truncated-by-reasoning) instead of a generic string.
+        LlmErrorKind.InvalidResponse -> error.message ?: "Unexpected response from the endpoint"
     }
 
     private companion object {
         const val ConnectionTestPrompt = "Reply with the single word OK."
+        const val ConnectionTestMaxTokens = 256
         const val ConnectionTestTimeoutMs = 30_000L
         const val MaxReplyChars = 80
         const val NotConfiguredMessage = "Configure URL, model and API key first"

@@ -350,6 +350,36 @@ class AiPlaylistConfigRepositoryTest {
     }
 
     @Test
+    fun testConnectionSurfacesTruncatedReasoningResponseInsteadOfGenericError() = runTest {
+        var requestBody = ""
+        val client = mockClient { request ->
+            requestBody = when (val content = request.body) {
+                is io.ktor.http.content.OutgoingContent.ByteArrayContent -> content.bytes().decodeToString()
+                else -> content.toString()
+            }
+            respond(
+                """{"choices":[{"message":{"content":""},"finish_reason":"length"}]}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val (repo, _) = fixture(client = client)
+        repo.setEnabled(true)
+        repo.setBaseUrl("https://llm.example.test/v1")
+        repo.setModel("test-model")
+        repo.saveApiKey("sk-test")
+
+        val result = repo.testConnection()
+
+        assertTrue(result.isFailure)
+        val error = result.exceptionOrNull() as LlmException
+        assertEquals(LlmErrorKind.InvalidResponse, error.kind)
+        assertTrue(error.message!!.contains("finish_reason=length"), "detail must reach the UI: ${error.message}")
+        // The test budget must leave room for reasoning models to think before answering.
+        assertTrue(requestBody.contains(""""max_tokens":256"""), "request must carry the raised budget: $requestBody")
+    }
+
+    @Test
     fun testConnectionFailsWithNotConfiguredWhenNothingIsSet() = runTest {
         val (repo, _) = fixture()
 

@@ -51,10 +51,7 @@ class LlmChatClient(private val httpClient: HttpClient) {
                 throw httpError(response.status, response.bodyAsText())
             }
             val body = response.bodyAsText()
-            parseCompletion(body) ?: throw LlmException(
-                LlmErrorKind.InvalidResponse,
-                "LLM response contained no message content",
-            )
+            parseCompletion(body)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LlmException) {
@@ -96,10 +93,6 @@ class LlmChatClient(private val httpClient: HttpClient) {
                 val contentType = response.contentType()?.withoutParameters()?.toString()
                 if (contentType == ContentType.Application.Json.toString()) {
                     val completion = parseCompletion(response.bodyAsText())
-                        ?: throw LlmException(
-                            LlmErrorKind.InvalidResponse,
-                            "LLM response contained no message content",
-                        )
                     emit(LlmStreamEvent.Delta(completion.content))
                     emit(LlmStreamEvent.Completed(completion))
                 } else {
@@ -183,11 +176,21 @@ class LlmChatClient(private val httpClient: HttpClient) {
         )
     }
 
-    private fun parseCompletion(body: String): LlmCompletion? {
+    private fun parseCompletion(body: String): LlmCompletion {
         val response = LlmJson.decodeFromString(ChatCompletionResponseDto.serializer(), body)
-        val choice = response.choices.firstOrNull() ?: return null
+        val choice = response.choices.firstOrNull()
+            ?: throw LlmException(LlmErrorKind.InvalidResponse, "LLM response contained no choices")
         val content = choice.message?.content.orEmpty()
-        if (content.isBlank()) return null
+        if (content.isBlank()) {
+            // A blank content with finish_reason=length means the model burned its whole token
+            // budget (typically on hidden reasoning) before producing an answer.
+            val detail = when (choice.finishReason) {
+                "length" -> "Model stopped before answering (finish_reason=length): the token budget was exhausted, likely by hidden reasoning"
+                null -> "LLM response contained no message content"
+                else -> "LLM response contained no message content (finish_reason=${choice.finishReason})"
+            }
+            throw LlmException(LlmErrorKind.InvalidResponse, detail)
+        }
         return LlmCompletion(
             content = content,
             usage = response.usage?.toLlmUsage(),
