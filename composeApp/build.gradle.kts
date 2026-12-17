@@ -254,6 +254,14 @@ kotlin {
                 "-framework", "GLKit",
             )
         }
+        // The playback klib (projectM cinterop) is on the link line of the iOS test
+        // executables too (composeApp commonTest), so they need the same static lib
+        // search path feature/playback gives its own test binaries. -lprojectM-4 and
+        // the framework flags come from the cinterop's def-file linkerOpts.
+        iosTarget.binaries.withType<org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable>()
+            .configureEach {
+                linkerOpts("-L$projectMLibDir")
+            }
     }
 
 
