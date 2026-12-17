@@ -775,6 +775,7 @@ internal fun MobileBrowseShell(
                             homeScreenLayoutMode = homeScreenLayoutMode,
                             showPopularMix = session.isPlex(),
                             showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                            aiPlaylistsEnabled = appSettings.aiPlaylists.enabled,
                         )
                     }
                     val mobileHomeCallbacks = remember(

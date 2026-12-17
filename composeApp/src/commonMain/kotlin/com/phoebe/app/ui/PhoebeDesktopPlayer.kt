@@ -399,6 +399,8 @@ internal fun DesktopPlayer(
                         onNavigate = onNavigate,
                         onPlaylist = onPlaylist,
                         onOpenAiPlaylists = onAiPlaylists,
+                        showAiPlaylists = appSettings.aiPlaylists.enabled,
+                        aiPlaylistsActive = screen == AppScreen.AiPlaylists,
                         onOpenSignIn = onOpenSignIn,
                         onSignOut = onSignOut,
                         onAddLocalFolder = onAddLocalFolder,
@@ -862,6 +864,7 @@ internal fun DesktopPlayer(
                                                 radioStartingIds = radioStartingIds,
                                                 showPopularMix = shellState.session.isPlex(),
                                                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                                                aiPlaylistsEnabled = appSettings.aiPlaylists.enabled,
                                             ),
                                             actions = DesktopHomeRouteActions(
                                                 onTrack = onSong,

@@ -29,6 +29,7 @@ data class DesktopHomeRouteState(
     val radioStartingIds: Set<String> = emptySet(),
     val showPopularMix: Boolean = true,
     val showArtistAlbumMixBuilders: Boolean = true,
+    val aiPlaylistsEnabled: Boolean = false,
 )
 
 @Immutable
@@ -115,6 +116,7 @@ fun DesktopHomeRoute(
         onAiPlaylists = actions.onAiPlaylists,
         showPopularMix = state.showPopularMix,
         showArtistAlbumMixBuilders = state.showArtistAlbumMixBuilders,
+        aiPlaylistsEnabled = state.aiPlaylistsEnabled,
         onPlayTracks = actions.onPlayTracks,
         onAddToUpNext = actions.onAddToUpNext,
         onDownload = actions.onDownload,

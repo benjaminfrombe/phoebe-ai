@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -229,6 +230,92 @@ class DesktopSidebarTest {
         waitForIdle()
         assertTrue(signedOut)
         assertTrue(onAllNodesWithTag(SidebarAccountPanelTag).fetchSemanticsNodes().isEmpty())
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun sidebarAiPlaylistsRowOnlyWhenEnabled() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        setContent {
+            PhoebeTheme {
+                CompositionLocalProvider(
+                    LocalPlaylistActions provides PlaylistActions(
+                        playlists = emptyList(),
+                        playlistsEnabled = false,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Sidebar(
+                            catalog = CatalogSnapshot(),
+                            catalogRefreshing = false,
+                            session = sampleSession,
+                            mediaSources = MediaSourcesState(),
+                            activeSection = BrowseSection.Home,
+                            selectedPlaylistId = null,
+                            onNavigate = {},
+                            onPlaylist = {},
+                            showAiPlaylists = false,
+                            onOpenSignIn = {},
+                            onSignOut = {},
+                            onAddLocalFolder = {},
+                            onRemoveLocalFolder = {},
+                            onToggleLocalFolder = { _, _ -> },
+                            onRefreshLibrary = {},
+                            tintedBackgroundGradient = false,
+                            compact = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        assertTrue(
+            onAllNodesWithText("AI Playlists").fetchSemanticsNodes().isEmpty(),
+            "AI Playlists sidebar row must be absent when showAiPlaylists is false.",
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun sidebarAiPlaylistsRowShownWhenEnabled() = runDesktopComposeUiTest(width = 1280, height = 800) {
+        setContent {
+            PhoebeTheme {
+                CompositionLocalProvider(
+                    LocalPlaylistActions provides PlaylistActions(
+                        playlists = emptyList(),
+                        playlistsEnabled = false,
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Sidebar(
+                            catalog = CatalogSnapshot(),
+                            catalogRefreshing = false,
+                            session = sampleSession,
+                            mediaSources = MediaSourcesState(),
+                            activeSection = BrowseSection.Home,
+                            selectedPlaylistId = null,
+                            onNavigate = {},
+                            onPlaylist = {},
+                            showAiPlaylists = true,
+                            onOpenSignIn = {},
+                            onSignOut = {},
+                            onAddLocalFolder = {},
+                            onRemoveLocalFolder = {},
+                            onToggleLocalFolder = { _, _ -> },
+                            onRefreshLibrary = {},
+                            tintedBackgroundGradient = false,
+                            compact = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        assertTrue(
+            onAllNodesWithText("AI Playlists").fetchSemanticsNodes().isNotEmpty(),
+            "AI Playlists sidebar row must be present when showAiPlaylists is true.",
+        )
     }
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)

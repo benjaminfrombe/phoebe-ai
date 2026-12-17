@@ -205,6 +205,98 @@ class PhoneHomeAccordionTest {
 
     @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
     @Test
+    fun phoneHomeAiPlaylistsEntryOnlyWhenEnabled() = runDesktopComposeUiTest(width = 430, height = 932) {
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(430.dp, 932.dp)) {
+                    MobileHomeScreen(
+                        state = HomeUiState(),
+                        listState = rememberLazyListState(),
+                        layoutMode = HomeScreenLayoutMode.Compact,
+                        aiPlaylistsEnabled = false,
+                        homeSections = listOf(HomeSection.Mixes),
+                        onArtist = {},
+                        onAlbum = {},
+                        onPlaylist = {},
+                        onRecentSongs = {},
+                        onRecentArtists = {},
+                        onRecentAlbums = {},
+                        onFavoritePlaylists = {},
+                        onFavoriteArtists = {},
+                        onFavoriteAlbums = {},
+                        onCollections = {},
+                        onRecentlyPlayed = {},
+                        onMostPlayed = {},
+                        onRefreshArtists = {},
+                        onRefreshAlbums = {},
+                        onPlayTracks = { _, _ -> },
+                        onAddToUpNext = {},
+                        onDownload = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithText("Mixes").performClick()
+        mainClock.advanceTimeBy(260)
+        waitForIdle()
+
+        assertTrue(onAllNodesWithText("PERSONAL\nMIX").fetchSemanticsNodes().isNotEmpty())
+        assertFalse(
+            onAllNodesWithText("AI Playlists").fetchSemanticsNodes().isNotEmpty(),
+            "AI Playlists entry must be absent when aiPlaylistsEnabled is false.",
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun phoneHomeAiPlaylistsEntryShownWhenEnabled() = runDesktopComposeUiTest(width = 430, height = 932) {
+        setContent {
+            PhoebeTheme {
+                Box(Modifier.size(430.dp, 932.dp)) {
+                    MobileHomeScreen(
+                        state = HomeUiState(),
+                        listState = rememberLazyListState(),
+                        layoutMode = HomeScreenLayoutMode.Compact,
+                        aiPlaylistsEnabled = true,
+                        homeSections = listOf(HomeSection.Mixes),
+                        onArtist = {},
+                        onAlbum = {},
+                        onPlaylist = {},
+                        onRecentSongs = {},
+                        onRecentArtists = {},
+                        onRecentAlbums = {},
+                        onFavoritePlaylists = {},
+                        onFavoriteArtists = {},
+                        onFavoriteAlbums = {},
+                        onCollections = {},
+                        onRecentlyPlayed = {},
+                        onMostPlayed = {},
+                        onRefreshArtists = {},
+                        onRefreshAlbums = {},
+                        onPlayTracks = { _, _ -> },
+                        onAddToUpNext = {},
+                        onDownload = {},
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+        onNodeWithText("Mixes").performClick()
+        mainClock.advanceTimeBy(260)
+        waitForIdle()
+
+        assertTrue(onAllNodesWithText("PERSONAL\nMIX").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            onAllNodesWithText("AI Playlists").fetchSemanticsNodes().isNotEmpty(),
+            "AI Playlists entry must be present when aiPlaylistsEnabled is true.",
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+    @Test
     fun phoneHomeFavoritesAccordionStartsCollapsedAndExpands() = runDesktopComposeUiTest(width = 430, height = 932) {
         setContent {
             PhoebeTheme {

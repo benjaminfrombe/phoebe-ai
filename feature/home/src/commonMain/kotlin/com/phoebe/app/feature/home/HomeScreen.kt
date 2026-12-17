@@ -153,6 +153,7 @@ data class MobileHomeRouteState(
     val homeScreenLayoutMode: HomeScreenLayoutMode = HomeScreenLayoutMode.Default,
     val showPopularMix: Boolean = true,
     val showArtistAlbumMixBuilders: Boolean = true,
+    val aiPlaylistsEnabled: Boolean = false,
 )
 
 @Immutable
@@ -228,6 +229,7 @@ fun MobileHomeRoute(
         onAiPlaylists = callbacks.onAiPlaylists,
         showPopularMix = routeState.showPopularMix,
         showArtistAlbumMixBuilders = routeState.showArtistAlbumMixBuilders,
+        aiPlaylistsEnabled = routeState.aiPlaylistsEnabled,
         onPlayTracks = callbacks.onPlayTracks,
         onAddToUpNext = callbacks.onAddToUpNext,
         onDownload = callbacks.onDownload,
@@ -290,6 +292,7 @@ fun DesktopHomeScreen(
     onAiPlaylists: () -> Unit = {},
     showPopularMix: Boolean = true,
     showArtistAlbumMixBuilders: Boolean = true,
+    aiPlaylistsEnabled: Boolean = false,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onAddToUpNext: (Track) -> Unit,
     onDownload: (Track) -> Unit,
@@ -352,6 +355,7 @@ fun DesktopHomeScreen(
                         onAiPlaylists = onAiPlaylists,
                         showPopularMix = showPopularMix,
                         showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                        aiPlaylistsEnabled = aiPlaylistsEnabled,
                         posterLoading = posterLoading,
                         radioStations = radioStations,
                         radioStartingIds = radioStartingIds,
@@ -448,6 +452,7 @@ fun MobileHomeScreen(
     onAiPlaylists: () -> Unit = {},
     showPopularMix: Boolean = true,
     showArtistAlbumMixBuilders: Boolean = true,
+    aiPlaylistsEnabled: Boolean = false,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onAddToUpNext: (Track) -> Unit,
     onDownload: (Track) -> Unit,
@@ -518,6 +523,7 @@ fun MobileHomeScreen(
                 onAiPlaylists = onAiPlaylists,
                 showPopularMix = showPopularMix,
                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                aiPlaylistsEnabled = aiPlaylistsEnabled,
                 radioStations = radioStations,
                 radioStartingIds = radioStartingIds,
                 onPlayRadioStation = onPlayRadioStation,
@@ -567,6 +573,7 @@ fun MobileHomeScreen(
                 onAiPlaylists = onAiPlaylists,
                 showPopularMix = showPopularMix,
                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                aiPlaylistsEnabled = aiPlaylistsEnabled,
                 radioStations = radioStations,
                 radioStartingIds = radioStartingIds,
                 onPlayRadioStation = onPlayRadioStation,
@@ -782,6 +789,7 @@ private fun MobileHomeContent(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
     onPlayRadioStation: (PlexRadioStation) -> Unit,
@@ -874,6 +882,7 @@ private fun MobileHomeContent(
                                 radioStartingIds = radioStartingIds,
                                 showPopularMix = showPopularMix,
                                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                                aiPlaylistsEnabled = aiPlaylistsEnabled,
                                 onPlayRadioStation = onPlayRadioStation,
                                 onClearDecadeMixNotice = onClearDecadeMixNotice,
                                 onShowDecadeMix = onShowDecadeMix,
@@ -888,6 +897,7 @@ private fun MobileHomeContent(
                                 onAiPlaylists = onAiPlaylists,
                                 showPopularMix = showPopularMix,
                                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                                aiPlaylistsEnabled = aiPlaylistsEnabled,
                                 posterLoading = posterLoading,
                                 radioStations = radioStations,
                                 radioStartingIds = radioStartingIds,
@@ -1028,6 +1038,7 @@ private fun MobileExpandedHomeContent(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
     onPlayRadioStation: (PlexRadioStation) -> Unit,
@@ -1131,6 +1142,7 @@ private fun MobileExpandedHomeContent(
                             onAiPlaylists = onAiPlaylists,
                             showPopularMix = showPopularMix,
                             showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
+                            aiPlaylistsEnabled = aiPlaylistsEnabled,
                             posterLoading = posterLoading,
                             radioStations = radioStations,
                             radioStartingIds = radioStartingIds,
@@ -1202,6 +1214,7 @@ private fun ExpandedMixesShelf(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     posterLoading: HomePosterLoadingState,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
@@ -1293,6 +1306,8 @@ private fun ExpandedMixesShelf(
                     onClick = onAlbumMixBuilder,
                 )
             }
+        }
+        if (aiPlaylistsEnabled) {
             item(key = "ai-playlists", contentType = "expanded-mix-action") {
                 MobileActionCard(
                     "AI Playlists",
@@ -1779,6 +1794,7 @@ private fun PhoneMixesAccordionSection(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     posterLoading: HomePosterLoadingState,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
@@ -1804,14 +1820,18 @@ private fun PhoneMixesAccordionSection(
     } else {
         emptyList()
     }
-    val aiPlaylistActions = listOf(
-        PhoneHomePosterAction(
-            "AI Playlists",
-            PhoebeIcon.InterwovenArrows,
-            null,
-            onClick = onAiPlaylists,
-        ),
-    )
+    val aiPlaylistActions = if (aiPlaylistsEnabled) {
+        listOf(
+            PhoneHomePosterAction(
+                "AI Playlists",
+                PhoebeIcon.InterwovenArrows,
+                null,
+                onClick = onAiPlaylists,
+            ),
+        )
+    } else {
+        emptyList()
+    }
     val actions = buildList {
         add(PhoneHomePosterAction(
             "Personal Mix",
@@ -2393,6 +2413,7 @@ private fun DesktopMixesPanel(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     posterLoading: HomePosterLoadingState,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
@@ -2496,13 +2517,15 @@ private fun DesktopMixesPanel(
                     )
                 }
             }
-            item("ai-playlists", contentType = "mix-action") {
-                HomeActionCard(
-                    title = "AI Playlists",
-                    icon = PhoebeIcon.InterwovenArrows,
-                    modifier = Modifier.width(148.dp),
-                    onClick = onAiPlaylists,
-                )
+            if (aiPlaylistsEnabled) {
+                item("ai-playlists", contentType = "mix-action") {
+                    HomeActionCard(
+                        title = "AI Playlists",
+                        icon = PhoebeIcon.InterwovenArrows,
+                        modifier = Modifier.width(148.dp),
+                        onClick = onAiPlaylists,
+                    )
+                }
             }
         }
     }
@@ -2518,6 +2541,7 @@ private fun MobileMixesSection(
     onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
+    aiPlaylistsEnabled: Boolean,
     posterLoading: HomePosterLoadingState,
     radioStations: List<PlexRadioStation>,
     radioStartingIds: Set<String>,
@@ -2610,6 +2634,8 @@ private fun MobileMixesSection(
                     onClick = onAlbumMixBuilder,
                 )
             }
+        }
+        if (aiPlaylistsEnabled) {
             item(key = "ai-playlists", contentType = "mobile-mix-action") {
                 MobileActionCard(
                     "AI Playlists",

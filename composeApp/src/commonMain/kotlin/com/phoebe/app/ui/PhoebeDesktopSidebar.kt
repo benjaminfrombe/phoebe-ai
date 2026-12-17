@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phoebe.app.domain.AppScreen
 import com.phoebe.app.domain.CatalogSnapshot
 import com.phoebe.app.domain.LIKED_SONGS_PLAYLIST_TITLE
 import com.phoebe.app.domain.LocalFolderMediaSourceConfig
@@ -92,6 +93,8 @@ internal fun Sidebar(
     onNavigate: (BrowseSection) -> Unit,
     onPlaylist: (Playlist) -> Unit,
     onOpenAiPlaylists: () -> Unit = {},
+    showAiPlaylists: Boolean = false,
+    aiPlaylistsActive: Boolean = false,
     onOpenSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onAddLocalFolder: (String?) -> Unit,
@@ -183,6 +186,8 @@ internal fun Sidebar(
                         mainNavEnabled = mainNavEnabled,
                         onNavigate = onNavigate,
                         onOpenAiPlaylists = onOpenAiPlaylists,
+                        showAiPlaylists = showAiPlaylists,
+                        aiPlaylistsActive = aiPlaylistsActive,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = (sectionGap - 12.dp).coerceAtLeast(0.dp)),
@@ -342,6 +347,8 @@ private fun SidebarPrimaryNav(
     mainNavEnabled: Boolean,
     onNavigate: (BrowseSection) -> Unit,
     onOpenAiPlaylists: () -> Unit,
+    showAiPlaylists: Boolean = false,
+    aiPlaylistsActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -390,13 +397,15 @@ private fun SidebarPrimaryNav(
             enabled = true,
             onClick = { onNavigate(BrowseSection.Radio) },
         )
-        NavRow(
-            PhoebeIcon.InterwovenArrows,
-            "AI Playlists",
-            active = false,
-            enabled = mainNavEnabled,
-            onClick = onOpenAiPlaylists,
-        )
+        if (showAiPlaylists) {
+            NavRow(
+                PhoebeIcon.InterwovenArrows,
+                "AI Playlists",
+                active = aiPlaylistsActive,
+                enabled = mainNavEnabled,
+                onClick = onOpenAiPlaylists,
+            )
+        }
     }
 }
 
