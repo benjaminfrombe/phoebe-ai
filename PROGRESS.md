@@ -8,7 +8,7 @@ No secrets, tokens or personal server URLs in this file or anywhere in the repo.
 
 ## Current phase
 
-DONE. All Definition of DONE items completed on branch `feature/ai-playlists` (pushed to origin; main and upstream untouched).
+Original Definition of DONE completed (2dd8fbc1). Follow-up feature requests 2026-12-17 (T10) done and verified (809c9247..6e0c972f): Create AI Playlist row on the Playlists page, Unique artists checkbox (persisted), artist spread in all modes (prompt rule + deterministic greedy reorder), "Create AI playlist based on this song" in track menus and the player.
 
 ## Definition of DONE (checklist)
 
@@ -26,7 +26,7 @@ DONE. All Definition of DONE items completed on branch `feature/ai-playlists` (p
 
 ## Exact next step
 
-None for the build. Open points below are decisions for Benjamin.
+None. Possible follow-up (Benjamin to decide): with Unique artists on, Curate can return a short playlist when the candidate pool holds few artists (smoke A1: 8 tracks); widen the candidate pool per artist when uniqueArtists is set.
 
 ## Repo map (relevant parts)
 
@@ -57,6 +57,7 @@ None for the build. Open points below are decisions for Benjamin.
 - D13: API key storage: platform secure store only, never plaintext. If the secure write fails, the key is kept in memory for the current session only and Settings says so.
 - D14: iOS Keychain: the shared `IosSecureCredentialStore` bridged a Kotlin Map of raw CF pointers into SecItem calls, which iOS rejects with errSecParam (-50), so no iOS credential (ListenBrainz, Last.fm, remote control, AI key) could be stored. Rewritten to build CFDictionaries with CoreFoundation (09ebd8dc); verified on the iOS 27 simulator: `keyStorage=secure`. Unsigned Gradle test hosts get -25291 (no entitlement), the iOS test skips the round trip only for that status.
 - D15: Model evaluation result: default recommendation `vllm/nvidia/GLM-5.3-Flash-NVFP4` (fastest, 0 hallucinated ids, 7/7 runs). The app itself ships with an empty model field (generic defaults); the recommendation is documentation.
+- D17: Artist identity for caps/spread = primary artist (Track.artist split on ';', first part, trimmed, lowercased); not split on ',' or '&' (band names). Spread is a deterministic greedy reorder that keeps the LLM order where possible; the Unique artists checkbox only controls the hard max-1-per-artist filter.
 - D16: End-to-end smoke hook: launch argument `--phoebe-ai-smoke=<json>` (iOS) or env `PHOEBE_AI_SMOKE_CONFIG` (desktop) drives the real UI (sign-in by token, settings, generate, save, delete test playlist) and prints `PHOEBE_AI_SMOKE_*` markers; no effect without a config file.
 
 ## Tasks
@@ -95,6 +96,12 @@ None for the build. Open points below are decisions for Benjamin.
 | T7-ios-final | iOS smoke at 09ebd8dc | GLM tester | passed, keyStorage=secure |
 | T7-final-2 | Full gate at final code HEAD 09ebd8dc | tester | done, all green (see Test evidence) |
 | T9 | PROGRESS final, push, Dutch report | orchestrator | done |
+| T10a | Engine: `AiPlaylistRequest.uniqueArtists` (max 1 per primary artist in all modes), greedy artist spread post-processing (all modes), spread rule in all prompts (deep: stable prefix) | GLM impl | done (809c9247) |
+| T10b | `AiPlaylistSettings.uniqueArtists` (persisted), "Unique artists" checkbox under the prompt, controller wiring, smoke config field + artist metrics in GENERATED marker | GLM impl | done (adac6044) |
+| T10c | "Create AI Playlist" row between Create Playlist and Create Smart Playlist on the Playlists page, gated on the feature flag (mobile Playlists page; desktop keeps the sidebar entry) | Qwen4 impl | done (1dd6efc8) |
+| T10d | "Create AI playlist based on this song" in every track overflow menu (gated), opens AI Playlists with a pre-filled prompt "more songs like '<title>' by <artist>" (`LocalAiPlaylistSeedActions` + `AiPlaylistsController.startFromSeed`, resets to Idle, does not auto-generate); TrackActionMenu + search menu | GLM impl | done (c3b1508a) |
+| T10f | Smoke hook: `seedFromTrack` step through the real menu seed path; desktop run task honors `PHOEBE_STORAGE_ROOT` so a smoke instance can run beside a normal one | GLM tester | done (6e0c972f) |
+| T10e | Player view: subtle AI icon button for the current track, same pre-fill flow (gated, hidden for radio); desktop next to Like, mobile full-player utility row | GLM impl | done (750c17fb) |
 
 ## Test evidence
 
@@ -111,6 +118,21 @@ Final code HEAD 09ebd8dc (T7-final-2) and 835acd5e (T7-final):
 | Real-server tests (835acd5e) | PlexRealServerIntegrationTest 6/6, PlexRetrievalProbeTest 4/4, LlmRealEndpointIntegrationTest 3/3, AiPlaylistEngineRealIntegrationTest (deep, curate, fast) passed; no "phoebe-ai test" playlist left |
 | iOS simulator (iPhone 18 Pro, iOS 27.0) | xcodebuild green; AI smoke curate: 39 tracks in 7.6 s, saved + deleted test playlist, API key in Keychain; screenshots build-logs/screenshots/final-ios-ai-*.png |
 | Desktop app | AI smoke curate: 38-39 tracks in 6.6-7.1 s, saved + deleted; window screenshots build-logs/screenshots/desktop-ai-*.png |
+
+T10 (HEAD 750c17fb / 6e0c972f):
+
+| Gate | Result |
+|---|---|
+| Root `desktopTest` (all modules) | 1352 run / 0 failed / 26 skipped |
+| Root `iosSimulatorArm64Test` | 852 run / 0 failed |
+| `:composeApp:testAndroidHostTest` | 100 run / 0 failed (composeApp only; the 882 above was a multi-module count) |
+| `:composeApp:verifyRoborazziAndroidHostTest` | all goldens pass, no changes (new entry points hidden by default) |
+| `:androidApp:assembleDebug`, iOS compile | green |
+| Real-server tests | LlmRealEndpointIntegrationTest 3/3, AiPlaylistEngineRealIntegrationTest (deep, curate, fast) passed |
+| Smoke A1 Curate, unique on | 8 tracks, distinctArtists 8, maxPerArtist 1, adjacentSameArtist 0, saved + deleted |
+| Smoke A2 Curate, unique off | 36 tracks, distinctArtists 10, maxPerArtist 5, adjacentSameArtist 0 |
+| Smoke A3 Fast, unique on | 40 tracks, distinctArtists 40, maxPerArtist 1, adjacentSameArtist 0 |
+| Smoke B seed from song | seed "more songs like 'I Bet You Look Good On The Dancefloor' by Arctic Monkeys" reached the AI screen (Idle), generation 25 tracks, adjacentSameArtist 0, saved + deleted; screenshots build-logs/screenshots/T10-seed-*.png |
 
 ## Model evaluation (T8, 2026-12-17, library of 7,233 tracks)
 
@@ -137,6 +159,7 @@ BPM prompt: all models degraded gracefully (no failure, rationale states BPM is 
 - Library tags: only about 20% of tracks carry a genre (mostly artist level), 0 styles; quality follows tag coverage.
 - Deep mode token cost (about 136k prompt tokens per run on a 7k library); prompt caching depends on the endpoint.
 - Curate/fast quality is bounded by what is in the library (e.g. a "90s hip hop party" on a library with little hip hop falls back to related genres; the rationale says so).
+- Unique artists in Curate is bounded by the number of distinct artists in the candidate pool (smoke A1: 8 tracks for a broad indie-rock prompt); Fast mode is not affected (40 distinct artists).
 - If the secure store cannot write, the API key lasts for the session only; after a restart Settings still shows the key flag as configured until it is re-entered (generation then asks to set up the endpoint).
 
 ## Open points for Benjamin
@@ -146,10 +169,11 @@ BPM prompt: all models degraded gracefully (no failure, rationale states BPM is 
 - Pre-existing upstream build defect: `recordIosKotlinInputFingerprint` (composeApp/build.gradle.kts, upstream #164) declares no inputs, so Xcode can skip the Kotlin compile after source-only changes and ship a stale binary. Workaround: delete `composeApp/build/ios-kotlin-input-fingerprint`.
 - The Keychain fix (D14) also repairs ListenBrainz / Last.fm / remote-control credential storage on iOS; worth upstreaming.
 - Local tooling: ninja is installed standalone in ~/.local/bin (Workbrew blocks brew); projectM ios-sim build output is git-ignored.
-- "AI eval - ..." playlists from the model evaluation are kept on the Plex server for listening; the harness replaces them on re-run.
+- The 24 "AI eval - ..." playlists from the model evaluation were deleted from the Plex server on 2026-12-17 at Benjamin's request; a re-run of the evaluation recreates them.
 
 ## Log
 
+- 2026-12-17: T10 done: Create AI Playlist row, Unique artists (persisted), artist spread in all modes, seed-from-song in track menus and the player; full gates and four real-server smokes green; Benjamin's desktop app restarted on the new build.
 - 2026-12-17: Final gate and iOS/desktop smoke green; Keychain errSecParam fixed; PROGRESS final.
 - 2026-12-17: Smoke tests against the real server found three real bugs (bare ids rejected on save, iOS Keychain errSecParam, iOS title under status bar) and one test-build regression (projectM search path); all fixed.
 - 2026-12-17: Model evaluation (4 models) done; GLM-5.3-Flash recommended.
