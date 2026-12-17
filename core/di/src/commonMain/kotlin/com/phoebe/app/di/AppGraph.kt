@@ -8,6 +8,10 @@ import com.phoebe.app.data.JellyfinPlayHistorySyncer
 import com.phoebe.app.data.AppSettingsRepository
 import com.phoebe.app.data.ArtistEventsRepository
 import com.phoebe.app.ai.AiPlaylistConfigRepository
+import com.phoebe.app.ai.engine.AiPlaylistEngine
+import com.phoebe.app.ai.engine.LibraryCandidateRetriever
+import com.phoebe.app.ai.llm.LlmChatClient
+import com.phoebe.app.ai.plex.PlexAiLibrarySource
 import com.phoebe.app.data.CatalogItemMutationService
 import com.phoebe.app.data.CatalogRepository
 import com.phoebe.app.data.CatalogSyncService
@@ -139,6 +143,8 @@ data class AppGraphServices(
     val lastFmPlaybackReporter: LastFmPlaybackReporter,
     val lastFmService: LastFmService,
     val aiPlaylistConfigRepository: AiPlaylistConfigRepository,
+    val aiPlaylistEngine: AiPlaylistEngine,
+    val plexAiLibrarySource: PlexAiLibrarySource,
     val secureCredentialStore: SecureCredentialStore,
     val audioPlayer: AudioPlayer,
     val castController: CastController,
@@ -207,6 +213,8 @@ interface AppGraphContributions {
     val lastFmPlaybackReporter: LastFmPlaybackReporter
     val lastFmService: LastFmService
     val aiPlaylistConfigRepository: AiPlaylistConfigRepository
+    val aiPlaylistEngine: AiPlaylistEngine
+    val plexAiLibrarySource: PlexAiLibrarySource
     val audioPlayer: AudioPlayer
     val castController: CastController
     val playbackTransportService: PlaybackTransportService
@@ -274,6 +282,8 @@ interface AppGraphProviders {
         lastFmPlaybackReporter: LastFmPlaybackReporter,
         lastFmService: LastFmService,
         aiPlaylistConfigRepository: AiPlaylistConfigRepository,
+        aiPlaylistEngine: AiPlaylistEngine,
+        plexAiLibrarySource: PlexAiLibrarySource,
         secureCredentialStore: SecureCredentialStore,
         audioPlayer: AudioPlayer,
         castController: CastController,
@@ -326,6 +336,8 @@ interface AppGraphProviders {
             lastFmPlaybackReporter = lastFmPlaybackReporter,
             lastFmService = lastFmService,
             aiPlaylistConfigRepository = aiPlaylistConfigRepository,
+            aiPlaylistEngine = aiPlaylistEngine,
+            plexAiLibrarySource = plexAiLibrarySource,
             secureCredentialStore = secureCredentialStore,
             audioPlayer = audioPlayer,
             castController = castController,
@@ -403,6 +415,31 @@ interface AppGraphProviders {
             httpClient = httpClient,
             installer = installer,
         )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providePlexAiLibrarySource(plexClient: PlexClient, sessionRepository: SessionRepository): PlexAiLibrarySource =
+        PlexAiLibrarySource(
+            plexClient = plexClient,
+            sessionProvider = { sessionRepository.session.value },
+        )
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideLibraryCandidateRetriever(source: PlexAiLibrarySource): LibraryCandidateRetriever =
+        LibraryCandidateRetriever(source)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideAiPlaylistEngine(
+        llmChatClient: LlmChatClient,
+        source: PlexAiLibrarySource,
+        retriever: LibraryCandidateRetriever,
+    ): AiPlaylistEngine = AiPlaylistEngine(
+        llm = llmChatClient,
+        source = source,
+        curateRetriever = retriever,
+    )
 
     @Provides
     @SingleIn(AppScope::class)

@@ -2030,6 +2030,7 @@ sealed interface AppScreen {
     data class PlayHistory(val kind: PlayHistoryKind) : AppScreen
     data object ArtistMixBuilder : AppScreen
     data object AlbumMixBuilder : AppScreen
+    data object AiPlaylists : AppScreen
     data object FavoritePlaylists : AppScreen
     data object FavoriteArtists : AppScreen
     data object FavoriteAlbums : AppScreen
@@ -2054,6 +2055,7 @@ val AppScreen.telemetryName: String
         is AppScreen.PlayHistory -> "play_history"
         AppScreen.ArtistMixBuilder -> "artist_mix_builder"
         AppScreen.AlbumMixBuilder -> "album_mix_builder"
+        AppScreen.AiPlaylists -> "ai_playlists"
         AppScreen.FavoritePlaylists -> "favorite_playlists"
         AppScreen.FavoriteArtists -> "favorite_artists"
         AppScreen.FavoriteAlbums -> "favorite_albums"

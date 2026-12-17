@@ -687,6 +687,7 @@ private fun PhoebeRootStateHolder(
         AppScreen.FavoriteAlbums -> "favorite-albums"
         AppScreen.ArtistMixBuilder -> "artist-mix-builder"
         AppScreen.AlbumMixBuilder -> "album-mix-builder"
+        AppScreen.AiPlaylists -> "ai-playlists"
         is AppScreen.PlaylistDetail -> "playlist:${currentScreen.playlist.id}"
         else -> "browse:$browseSection:${selectedPlaylistId.orEmpty()}"
     }
@@ -1246,6 +1247,11 @@ private fun PhoebeRootStateHolder(
             navigator.openBrowse(BrowseSection.Home)
             navigator.open(PhoebeRoute.AlbumMixBuilder)
         }
+    }
+    val openAiPlaylists: () -> Unit = {
+        selectedPlaylistId = null
+        navigator.openBrowse(BrowseSection.Home)
+        navigator.open(PhoebeRoute.AiPlaylists)
     }
     val openCollections: (CollectionEntry) -> Unit = { entry ->
         if (session.supportsCollectionEntry(entry)) {
@@ -1877,6 +1883,12 @@ private fun PhoebeRootStateHolder(
                         ),
                         modifier = Modifier.fillMaxSize(),
                     )
+                    AppScreen.AiPlaylists -> AiPlaylistsRoute(
+                        appState = state,
+                        onBack = { navigator.pop() },
+                        onOpenSettings = { navigator.openBrowse(BrowseSection.Settings) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     AppScreen.FavoritePlaylists -> FavoritePlaylistsMobileRoute(
                         state = FavoritePlaylistsRouteState(searchQuery = searchQuery),
                         actions = FavoritePlaylistsRouteActions(
@@ -2013,6 +2025,7 @@ private fun PhoebeRootStateHolder(
                                 scopedScreen is AppScreen.FavoriteAlbums ||
                                 scopedScreen is AppScreen.ArtistMixBuilder ||
                                 scopedScreen is AppScreen.AlbumMixBuilder ||
+                                scopedScreen is AppScreen.AiPlaylists ||
                                 scopedScreen is AppScreen.PlaylistDetail ||
                                 selectedPlaylistId != null ||
                                 browseSection == BrowseSection.Library ||
@@ -2076,6 +2089,7 @@ private fun PhoebeRootStateHolder(
                         onPlayTopTracksMix = playTopTracksMix,
                         onArtistMixBuilder = openArtistMixBuilder,
                         onAlbumMixBuilder = openAlbumMixBuilder,
+                        onAiPlaylists = openAiPlaylists,
                         showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                         onPlayTracks = playTracksFromMobile,
                         onAddToUpNext = state::addToUpNext,
@@ -2368,6 +2382,7 @@ private fun PhoebeRootStateHolder(
             } else {
                 DesktopPlayer(
                     playerFlow = state.player,
+                    appState = state,
                     shellState = DesktopShellState(
                         screen = screen,
                         routes = navigator.routes,
@@ -2490,6 +2505,7 @@ private fun PhoebeRootStateHolder(
                                 screen is AppScreen.FavoriteAlbums ||
                                 screen is AppScreen.ArtistMixBuilder ||
                                 screen is AppScreen.AlbumMixBuilder ||
+                                screen is AppScreen.AiPlaylists ||
                                 screen is AppScreen.PlaylistDetail ||
                                 selectedPlaylistId != null ||
                                 browseSection == BrowseSection.Library ||
@@ -2555,6 +2571,7 @@ private fun PhoebeRootStateHolder(
                         onPlayTopTracksMix = playTopTracksMix,
                         onArtistMixBuilder = openArtistMixBuilder,
                         onAlbumMixBuilder = openAlbumMixBuilder,
+                        onAiPlaylists = openAiPlaylists,
                         onPopDetail = { navigator.pop() },
                         onPlayTracks = playTracks,
                         onPlayAllTracks = playAllTracks,
@@ -3007,6 +3024,7 @@ private fun catalogHasContentForSurface(
         AppScreen.FavoriteAlbums -> catalog.albums.any { it.favorite }
         AppScreen.ArtistMixBuilder -> showArtistAlbumMixBuilders && catalog.artists.isNotEmpty()
         AppScreen.AlbumMixBuilder -> showArtistAlbumMixBuilders && catalog.albums.isNotEmpty()
+        AppScreen.AiPlaylists -> true
         is AppScreen.Collections -> when (screen.entry.target) {
             CollectionTarget.Artists -> catalog.artists.isNotEmpty()
             CollectionTarget.Albums -> catalog.albums.isNotEmpty()

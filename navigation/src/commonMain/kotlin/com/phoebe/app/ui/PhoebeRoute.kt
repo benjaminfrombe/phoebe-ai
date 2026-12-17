@@ -141,6 +141,9 @@ sealed interface PhoebeRoute : NavKey {
     data object AlbumMixBuilder : PhoebeRoute
 
     @Serializable
+    data object AiPlaylists : PhoebeRoute
+
+    @Serializable
     data object FavoritePlaylists : PhoebeRoute
 
     @Serializable
@@ -184,6 +187,7 @@ val phoebeRouteSerializersModule = SerializersModule {
         subclass(PhoebeRoute.PlayHistory::class, PhoebeRoute.PlayHistory.serializer())
         subclass(PhoebeRoute.ArtistMixBuilder::class, PhoebeRoute.ArtistMixBuilder.serializer())
         subclass(PhoebeRoute.AlbumMixBuilder::class, PhoebeRoute.AlbumMixBuilder.serializer())
+        subclass(PhoebeRoute.AiPlaylists::class, PhoebeRoute.AiPlaylists.serializer())
         subclass(PhoebeRoute.FavoritePlaylists::class, PhoebeRoute.FavoritePlaylists.serializer())
         subclass(PhoebeRoute.FavoriteArtists::class, PhoebeRoute.FavoriteArtists.serializer())
         subclass(PhoebeRoute.FavoriteAlbums::class, PhoebeRoute.FavoriteAlbums.serializer())
@@ -291,6 +295,7 @@ fun resolvePhoebeRoute(
     } else {
         route.missing("Mix unavailable", "Album mixes require a music library or enabled local folder.")
     }
+    PhoebeRoute.AiPlaylists -> route.resolved(AppScreen.AiPlaylists)
     PhoebeRoute.FavoritePlaylists -> route.resolved(AppScreen.FavoritePlaylists)
     PhoebeRoute.FavoriteArtists -> route.resolved(AppScreen.FavoriteArtists)
     PhoebeRoute.FavoriteAlbums -> route.resolved(AppScreen.FavoriteAlbums)
@@ -349,6 +354,7 @@ val PhoebeRoute.telemetryName: String
         is PhoebeRoute.PlayHistory -> "play_history"
         PhoebeRoute.ArtistMixBuilder -> "artist_mix_builder"
         PhoebeRoute.AlbumMixBuilder -> "album_mix_builder"
+        PhoebeRoute.AiPlaylists -> "ai_playlists"
         PhoebeRoute.FavoritePlaylists -> "favorite_playlists"
         PhoebeRoute.FavoriteArtists -> "favorite_artists"
         PhoebeRoute.FavoriteAlbums -> "favorite_albums"

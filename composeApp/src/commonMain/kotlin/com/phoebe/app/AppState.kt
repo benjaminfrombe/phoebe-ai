@@ -1,5 +1,6 @@
 package com.phoebe.app
 
+import com.phoebe.app.ai.AiPlaylistsController
 import com.phoebe.app.domain.Album
 import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AudioAnalysisFrame
@@ -3938,6 +3939,27 @@ class AppState(
     fun submitListenBrainzFeedback(score: ListenBrainzFeedbackScore) = scope.launch {
         mutableMessage.value = dependencies.listenBrainzService.submitCurrentTrackFeedback(score)
     }
+
+    /** AI Playlists screen state holder; one instance for the app's lifetime. */
+    val aiPlaylists: AiPlaylistsController = AiPlaylistsController(
+        scope = scope,
+        settings = dependencies.aiPlaylistConfigRepository.settings,
+        endpointProvider = { dependencies.aiPlaylistConfigRepository.endpoint() },
+        generator = { request -> dependencies.aiPlaylistEngine.generate(request) },
+        trackCountProvider = { dependencies.plexAiLibrarySource.cachedTrackCount() },
+        savePlaylist = { title, tracks ->
+            val result = dependencies.playlistService.createPlaylist(
+                session = session.value,
+                hasEnabledLocalFolders = hasEnabledLocalFolders(),
+                title = title,
+                initialTracks = tracks,
+            )
+            result.playlist?.let { Result.success(it.title) }
+                ?: Result.failure(Exception(result.message ?: "Couldn't create playlist '$title'."))
+        },
+        playTracks = { tracks -> playTracks(tracks) },
+        clock = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
+    )
 
     fun startLastFmAuthorization(apiKey: String, sharedSecret: String) = scope.launch {
         mutableMessage.value = "Opening Last.fm authorization..."

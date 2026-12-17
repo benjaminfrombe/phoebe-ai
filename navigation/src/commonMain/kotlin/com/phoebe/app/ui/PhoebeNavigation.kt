@@ -479,6 +479,7 @@ private fun phoebeNavEntryProvider(
     entry<PhoebeRoute.PlayHistory> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
     entry<PhoebeRoute.ArtistMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
     entry<PhoebeRoute.AlbumMixBuilder> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
+    entry<PhoebeRoute.AiPlaylists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
     entry<PhoebeRoute.FavoritePlaylists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
     entry<PhoebeRoute.FavoriteArtists> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }
     entry<PhoebeRoute.FavoriteAlbums> { route -> PhoebeNavEntryContent(route, opaqueSceneBackgrounds, sceneBackgroundModifier, content) }

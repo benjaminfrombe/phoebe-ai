@@ -39,6 +39,7 @@ fun phoebeWebRoutesForPath(path: String?): List<PhoebeRoute> {
         "recently-added" -> parseRecentlyAddedPath(segments)
         "history" -> parseHistoryPath(segments)
         "mix" -> parseMixPath(segments)
+        "ai-playlists" -> listOf(PhoebeRoute.Browse(BrowseSection.Home), PhoebeRoute.AiPlaylists)
         "collections" -> parseCollectionsPath(segments)
         else -> listOf(PhoebeRoute.Browse(BrowseSection.Home))
     }
@@ -89,6 +90,7 @@ private fun PhoebeRoute?.requiresBrowseSource(): Boolean = when (this) {
     is PhoebeRoute.RadioStation,
     PhoebeRoute.ServerPicker,
     PhoebeRoute.SignIn,
+    PhoebeRoute.AiPlaylists,
     null,
     -> false
 }
@@ -155,6 +157,7 @@ fun PhoebeRoute.toPhoebeWebPath(
     is PhoebeRoute.PlayHistory -> "/history/${kind.pathSegment()}"
     PhoebeRoute.ArtistMixBuilder -> "/mix/artists"
     PhoebeRoute.AlbumMixBuilder -> "/mix/albums"
+    PhoebeRoute.AiPlaylists -> "/ai-playlists"
     PhoebeRoute.FavoritePlaylists -> "/favorites/playlists"
     PhoebeRoute.FavoriteArtists -> "/favorites/artists"
     PhoebeRoute.FavoriteAlbums -> "/favorites/albums"

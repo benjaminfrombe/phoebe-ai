@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.phoebe.app.AppState
 import com.phoebe.app.domain.AppScreen
 import com.phoebe.app.domain.JellyfinSyncMode
 import com.phoebe.app.domain.MediaProviderType
@@ -120,6 +121,7 @@ private val DesktopSidebarWidth = 236.dp
 @Composable
 internal fun DesktopPlayer(
     playerFlow: StateFlow<PlayerState>? = null,
+    appState: AppState? = null,
     shellState: DesktopShellState,
     playbackState: PlaybackUiState,
     playbackActions: PlaybackActions,
@@ -261,6 +263,7 @@ internal fun DesktopPlayer(
     val onPlayTopTracksMix = browseActions.onPlayTopTracksMix
     val onArtistMixBuilder = browseActions.onArtistMixBuilder
     val onAlbumMixBuilder = browseActions.onAlbumMixBuilder
+    val onAiPlaylists = browseActions.onAiPlaylists
     val onPopDetail = browseActions.onPopDetail
     val onPlayTracks = browseActions.onPlayTracks
     val onPlayAllTracks = browseActions.onPlayAllTracks
@@ -395,6 +398,7 @@ internal fun DesktopPlayer(
                         selectedPlaylistId = selectedPlaylistId,
                         onNavigate = onNavigate,
                         onPlaylist = onPlaylist,
+                        onOpenAiPlaylists = onAiPlaylists,
                         onOpenSignIn = onOpenSignIn,
                         onSignOut = onSignOut,
                         onAddLocalFolder = onAddLocalFolder,
@@ -822,6 +826,14 @@ internal fun DesktopPlayer(
                                     ),
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                AppScreen.AiPlaylists -> appState?.let { appState ->
+                                    AiPlaylistsRoute(
+                                        appState = appState,
+                                        onBack = onPopDetail,
+                                        onOpenSettings = { onNavigate(BrowseSection.Settings) },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } ?: Box(modifier = Modifier.fillMaxSize())
                                 AppScreen.Player -> DesktopPlayerProgressScope(playerFlow, playbackState.player) { positionMs ->
                                     DesktopVisualizerRoute(
                                         state = DesktopVisualizerRouteState(
@@ -877,6 +889,7 @@ internal fun DesktopPlayer(
                                                 onPlayTopTracksMix = onPlayTopTracksMix,
                                                 onArtistMixBuilder = onArtistMixBuilder,
                                                 onAlbumMixBuilder = onAlbumMixBuilder,
+                                                onAiPlaylists = onAiPlaylists,
                                                 onPlayTracks = onPlayTracks,
                                                 onAddToUpNext = onAddToUpNext,
                                                 onDownload = onDownload,
@@ -1221,6 +1234,7 @@ private fun PhoebeRoute.hasDesktopSharedElements(): Boolean = when (this) {
     is PhoebeRoute.Collections,
     PhoebeRoute.AlbumMixBuilder,
     PhoebeRoute.ArtistMixBuilder,
+    PhoebeRoute.AiPlaylists,
     PhoebeRoute.LibraryPicker,
     PhoebeRoute.Player,
     PhoebeRoute.ServerPicker,
@@ -1252,6 +1266,7 @@ private fun previewRoutesFor(screen: AppScreen, section: BrowseSection): List<Ph
         AppScreen.FavoriteAlbums -> PhoebeRoute.FavoriteAlbums
         AppScreen.ArtistMixBuilder -> PhoebeRoute.ArtistMixBuilder
         AppScreen.AlbumMixBuilder -> PhoebeRoute.AlbumMixBuilder
+        AppScreen.AiPlaylists -> PhoebeRoute.AiPlaylists
         is AppScreen.PlaylistDetail -> PhoebeRoute.PlaylistDetail(screen.playlist.id)
         AppScreen.Player -> PhoebeRoute.Player
     }

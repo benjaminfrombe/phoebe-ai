@@ -61,6 +61,7 @@ class PhoebeNavigationTest {
             PhoebeRoute.PlayHistory(PlayHistoryKind.MostPlayed),
             PhoebeRoute.ArtistMixBuilder,
             PhoebeRoute.AlbumMixBuilder,
+            PhoebeRoute.AiPlaylists,
             PhoebeRoute.FavoritePlaylists,
             PhoebeRoute.FavoriteArtists,
             PhoebeRoute.FavoriteAlbums,

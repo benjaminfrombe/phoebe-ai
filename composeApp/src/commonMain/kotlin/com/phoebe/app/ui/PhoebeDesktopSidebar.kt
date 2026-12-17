@@ -91,6 +91,7 @@ internal fun Sidebar(
     selectedPlaylistId: String?,
     onNavigate: (BrowseSection) -> Unit,
     onPlaylist: (Playlist) -> Unit,
+    onOpenAiPlaylists: () -> Unit = {},
     onOpenSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onAddLocalFolder: (String?) -> Unit,
@@ -181,6 +182,7 @@ internal fun Sidebar(
                         selectedPlaylistId = selectedPlaylistId,
                         mainNavEnabled = mainNavEnabled,
                         onNavigate = onNavigate,
+                        onOpenAiPlaylists = onOpenAiPlaylists,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = (sectionGap - 12.dp).coerceAtLeast(0.dp)),
@@ -339,6 +341,7 @@ private fun SidebarPrimaryNav(
     selectedPlaylistId: String?,
     mainNavEnabled: Boolean,
     onNavigate: (BrowseSection) -> Unit,
+    onOpenAiPlaylists: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -386,6 +389,13 @@ private fun SidebarPrimaryNav(
             active = activeSection == BrowseSection.Radio && selectedPlaylistId == null,
             enabled = true,
             onClick = { onNavigate(BrowseSection.Radio) },
+        )
+        NavRow(
+            PhoebeIcon.InterwovenArrows,
+            "AI Playlists",
+            active = false,
+            enabled = mainNavEnabled,
+            onClick = onOpenAiPlaylists,
         )
     }
 }

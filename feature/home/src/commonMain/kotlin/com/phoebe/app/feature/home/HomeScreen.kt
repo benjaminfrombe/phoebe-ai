@@ -179,6 +179,7 @@ class MobileHomeCallbacks(
     val onPlayTopTracksMix: () -> Unit,
     val onArtistMixBuilder: () -> Unit,
     val onAlbumMixBuilder: () -> Unit,
+    val onAiPlaylists: () -> Unit = {},
     val onPlayTracks: (List<Track>, Int) -> Unit,
     val onAddToUpNext: (Track) -> Unit,
     val onDownload: (Track) -> Unit,
@@ -224,6 +225,7 @@ fun MobileHomeRoute(
         onPlayTopTracksMix = callbacks.onPlayTopTracksMix,
         onArtistMixBuilder = callbacks.onArtistMixBuilder,
         onAlbumMixBuilder = callbacks.onAlbumMixBuilder,
+        onAiPlaylists = callbacks.onAiPlaylists,
         showPopularMix = routeState.showPopularMix,
         showArtistAlbumMixBuilders = routeState.showArtistAlbumMixBuilders,
         onPlayTracks = callbacks.onPlayTracks,
@@ -285,6 +287,7 @@ fun DesktopHomeScreen(
     onPlayTopTracksMix: () -> Unit = {},
     onArtistMixBuilder: () -> Unit = {},
     onAlbumMixBuilder: () -> Unit = {},
+    onAiPlaylists: () -> Unit = {},
     showPopularMix: Boolean = true,
     showArtistAlbumMixBuilders: Boolean = true,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -346,6 +349,7 @@ fun DesktopHomeScreen(
                         onPlayTopTracksMix = onPlayTopTracksMix,
                         onArtistMixBuilder = onArtistMixBuilder,
                         onAlbumMixBuilder = onAlbumMixBuilder,
+                        onAiPlaylists = onAiPlaylists,
                         showPopularMix = showPopularMix,
                         showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                         posterLoading = posterLoading,
@@ -441,6 +445,7 @@ fun MobileHomeScreen(
     onPlayTopTracksMix: () -> Unit = {},
     onArtistMixBuilder: () -> Unit = {},
     onAlbumMixBuilder: () -> Unit = {},
+    onAiPlaylists: () -> Unit = {},
     showPopularMix: Boolean = true,
     showArtistAlbumMixBuilders: Boolean = true,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -510,6 +515,7 @@ fun MobileHomeScreen(
                 onPlayTopTracksMix = onPlayTopTracksMix,
                 onArtistMixBuilder = onArtistMixBuilder,
                 onAlbumMixBuilder = onAlbumMixBuilder,
+                onAiPlaylists = onAiPlaylists,
                 showPopularMix = showPopularMix,
                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                 radioStations = radioStations,
@@ -558,6 +564,7 @@ fun MobileHomeScreen(
                 onPlayTopTracksMix = onPlayTopTracksMix,
                 onArtistMixBuilder = onArtistMixBuilder,
                 onAlbumMixBuilder = onAlbumMixBuilder,
+                onAiPlaylists = onAiPlaylists,
                 showPopularMix = showPopularMix,
                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                 radioStations = radioStations,
@@ -772,6 +779,7 @@ private fun MobileHomeContent(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     radioStations: List<PlexRadioStation>,
@@ -860,6 +868,7 @@ private fun MobileHomeContent(
                                 onPlayTopTracksMix = onPlayTopTracksMix,
                                 onArtistMixBuilder = onArtistMixBuilder,
                                 onAlbumMixBuilder = onAlbumMixBuilder,
+                                onAiPlaylists = onAiPlaylists,
                                 posterLoading = posterLoading,
                                 radioStations = radioStations,
                                 radioStartingIds = radioStartingIds,
@@ -876,6 +885,7 @@ private fun MobileHomeContent(
                                 onPlayTopTracksMix = onPlayTopTracksMix,
                                 onArtistMixBuilder = onArtistMixBuilder,
                                 onAlbumMixBuilder = onAlbumMixBuilder,
+                                onAiPlaylists = onAiPlaylists,
                                 showPopularMix = showPopularMix,
                                 showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                                 posterLoading = posterLoading,
@@ -1015,6 +1025,7 @@ private fun MobileExpandedHomeContent(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     radioStations: List<PlexRadioStation>,
@@ -1117,6 +1128,7 @@ private fun MobileExpandedHomeContent(
                             onPlayTopTracksMix = onPlayTopTracksMix,
                             onArtistMixBuilder = onArtistMixBuilder,
                             onAlbumMixBuilder = onAlbumMixBuilder,
+                            onAiPlaylists = onAiPlaylists,
                             showPopularMix = showPopularMix,
                             showArtistAlbumMixBuilders = showArtistAlbumMixBuilders,
                             posterLoading = posterLoading,
@@ -1187,6 +1199,7 @@ private fun ExpandedMixesShelf(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     posterLoading: HomePosterLoadingState,
@@ -1278,6 +1291,14 @@ private fun ExpandedMixesShelf(
                     Res.drawable.mix_album_builder,
                     Modifier.width(MobileHomePosterCardSize),
                     onClick = onAlbumMixBuilder,
+                )
+            }
+            item(key = "ai-playlists", contentType = "expanded-mix-action") {
+                MobileActionCard(
+                    "AI Playlists",
+                    PhoebeIcon.InterwovenArrows,
+                    Modifier.width(MobileHomePosterCardSize),
+                    onClick = onAiPlaylists,
                 )
             }
         }
@@ -1755,6 +1776,7 @@ private fun PhoneMixesAccordionSection(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     posterLoading: HomePosterLoadingState,
@@ -1782,6 +1804,14 @@ private fun PhoneMixesAccordionSection(
     } else {
         emptyList()
     }
+    val aiPlaylistActions = listOf(
+        PhoneHomePosterAction(
+            "AI Playlists",
+            PhoebeIcon.InterwovenArrows,
+            null,
+            onClick = onAiPlaylists,
+        ),
+    )
     val actions = buildList {
         add(PhoneHomePosterAction(
             "Personal Mix",
@@ -1827,7 +1857,7 @@ private fun PhoneMixesAccordionSection(
             enabled = !starting,
             onClick = { onPlayRadioStation(station) },
         )
-    } + builderActions
+    } + builderActions + aiPlaylistActions
     PhoneHomeAccordionGroup(
         title = "Mixes",
         subtitle = optionCountLabel(actions.size),
@@ -2360,6 +2390,7 @@ private fun DesktopMixesPanel(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     posterLoading: HomePosterLoadingState,
@@ -2465,6 +2496,14 @@ private fun DesktopMixesPanel(
                     )
                 }
             }
+            item("ai-playlists", contentType = "mix-action") {
+                HomeActionCard(
+                    title = "AI Playlists",
+                    icon = PhoebeIcon.InterwovenArrows,
+                    modifier = Modifier.width(148.dp),
+                    onClick = onAiPlaylists,
+                )
+            }
         }
     }
 }
@@ -2476,6 +2515,7 @@ private fun MobileMixesSection(
     onPlayTopTracksMix: () -> Unit,
     onArtistMixBuilder: () -> Unit,
     onAlbumMixBuilder: () -> Unit,
+    onAiPlaylists: () -> Unit,
     showPopularMix: Boolean,
     showArtistAlbumMixBuilders: Boolean,
     posterLoading: HomePosterLoadingState,
@@ -2568,6 +2608,14 @@ private fun MobileMixesSection(
                     Res.drawable.mix_album_builder,
                     Modifier.width(MobileHomePosterCardSize),
                     onClick = onAlbumMixBuilder,
+                )
+            }
+            item(key = "ai-playlists", contentType = "mobile-mix-action") {
+                MobileActionCard(
+                    "AI Playlists",
+                    PhoebeIcon.InterwovenArrows,
+                    Modifier.width(MobileHomePosterCardSize),
+                    onClick = onAiPlaylists,
                 )
             }
         }

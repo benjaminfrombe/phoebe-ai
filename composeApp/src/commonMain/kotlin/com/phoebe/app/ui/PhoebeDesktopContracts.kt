@@ -196,6 +196,7 @@ internal data class BrowseActions(
     val onPlayTopTracksMix: () -> Unit = {},
     val onArtistMixBuilder: () -> Unit = {},
     val onAlbumMixBuilder: () -> Unit = {},
+    val onAiPlaylists: () -> Unit = {},
     val onPopDetail: () -> Unit,
     val onPlayTracks: (List<Track>, Int) -> Unit,
     val onPlayAllTracks: (List<Track>) -> Unit = { tracks -> onPlayTracks(tracks, 0) },

@@ -274,6 +274,7 @@ kotlin {
             implementation(project(":core:platform"))
             implementation(project(":core:di"))
             implementation(project(":data:aiplaylists"))
+            implementation(project(":feature:aiplaylists"))
             implementation(project(":data:artwork"))
             implementation(project(":data:catalog"))
             implementation(project(":data:database"))

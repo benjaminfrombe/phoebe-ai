@@ -65,6 +65,7 @@ include(":feature:lyrics")
 include(":feature:history")
 include(":feature:favorites")
 include(":feature:settings")
+include(":feature:aiplaylists")
 
 fun includeBackendModules() {
     rootDir.resolve("backend")

@@ -323,6 +323,7 @@ internal fun MobileBrowseShell(
     onPlayTopTracksMix: () -> Unit = {},
     onArtistMixBuilder: () -> Unit = {},
     onAlbumMixBuilder: () -> Unit = {},
+    onAiPlaylists: () -> Unit = {},
     showArtistAlbumMixBuilders: Boolean = session?.selectedLibrary != null ||
         catalog.artists.isNotEmpty() ||
         catalog.albums.isNotEmpty(),
@@ -799,6 +800,7 @@ internal fun MobileBrowseShell(
                         onPlayTopTracksMix,
                         onArtistMixBuilder,
                         onAlbumMixBuilder,
+                        onAiPlaylists,
                         onPlayTracks,
                         onAddToUpNext,
                         onDownload,
@@ -826,6 +828,7 @@ internal fun MobileBrowseShell(
                             onPlayTopTracksMix = onPlayTopTracksMix,
                             onArtistMixBuilder = onArtistMixBuilder,
                             onAlbumMixBuilder = onAlbumMixBuilder,
+                            onAiPlaylists = onAiPlaylists,
                             onPlayTracks = onPlayTracks,
                             onAddToUpNext = onAddToUpNext,
                             onDownload = onDownload,
