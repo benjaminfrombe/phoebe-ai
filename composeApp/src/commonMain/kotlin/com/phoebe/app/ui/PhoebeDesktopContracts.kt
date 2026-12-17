@@ -273,6 +273,9 @@ internal data class SettingsUiState(
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
     val pairedDevices: List<com.phoebe.app.remote.PairedRemoteDevice> = emptyList(),
     val remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
+    val aiPlaylistConnectionTest: com.phoebe.app.feature.settings.AiPlaylistConnectionTestState =
+        com.phoebe.app.feature.settings.AiPlaylistConnectionTestState.Idle,
+    val aiPlaylistKeySaveFailed: Boolean = false,
 )
 
 internal data class SettingsActions(
@@ -333,4 +336,12 @@ internal data class SettingsActions(
     val onRevokePairedDevice: (String) -> Unit = {},
     val onConnectRemoteControl: () -> Unit = {},
     val onDisconnectRemoteControl: () -> Unit = {},
+    val onAiPlaylistEnabled: (Boolean) -> Unit = {},
+    val onAiPlaylistBaseUrl: (String) -> Unit = {},
+    val onAiPlaylistModel: (String) -> Unit = {},
+    val onAiPlaylistMode: (com.phoebe.app.domain.AiPlaylistMode) -> Unit = {},
+    val onAiPlaylistTargetTrackCount: (Int) -> Unit = {},
+    val onAiPlaylistSaveApiKey: (String) -> Unit = {},
+    val onAiPlaylistClearApiKey: () -> Unit = {},
+    val onAiPlaylistTestConnection: () -> Unit = {},
 )

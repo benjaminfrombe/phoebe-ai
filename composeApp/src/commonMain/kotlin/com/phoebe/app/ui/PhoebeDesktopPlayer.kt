@@ -212,6 +212,8 @@ internal fun DesktopPlayer(
     val appearanceTintId = settingsState.appearanceTintId
     val settingsInitialCategory = settingsState.settingsInitialCategory
     val listenBrainzCredentialAvailability = settingsState.listenBrainzCredentialAvailability
+    val aiPlaylistConnectionTest = settingsState.aiPlaylistConnectionTest
+    val aiPlaylistKeySaveFailed = settingsState.aiPlaylistKeySaveFailed
     val onNavigate = browseActions.onNavigate
     val onSearchQuery = browseActions.onSearchQuery
     val onLibraryFilter = browseActions.onLibraryFilter
@@ -353,6 +355,14 @@ internal fun DesktopPlayer(
     val onAppearanceDesignChange = settingsActions.onAppearanceDesignChange
     val onAppearanceTintChange = settingsActions.onAppearanceTintChange
     val onConnectListenBrainz = settingsActions.onConnectListenBrainz
+    val onAiPlaylistEnabled = settingsActions.onAiPlaylistEnabled
+    val onAiPlaylistBaseUrl = settingsActions.onAiPlaylistBaseUrl
+    val onAiPlaylistModel = settingsActions.onAiPlaylistModel
+    val onAiPlaylistMode = settingsActions.onAiPlaylistMode
+    val onAiPlaylistTargetTrackCount = settingsActions.onAiPlaylistTargetTrackCount
+    val onAiPlaylistSaveApiKey = settingsActions.onAiPlaylistSaveApiKey
+    val onAiPlaylistClearApiKey = settingsActions.onAiPlaylistClearApiKey
+    val onAiPlaylistTestConnection = settingsActions.onAiPlaylistTestConnection
     val onDisconnectListenBrainz = settingsActions.onDisconnectListenBrainz
     val onListenBrainzSubmitNowPlaying = settingsActions.onListenBrainzSubmitNowPlaying
     val onListenBrainzSubmitListens = settingsActions.onListenBrainzSubmitListens
@@ -966,6 +976,8 @@ internal fun DesktopPlayer(
                                             },
                                             pairedDevices = settingsState.pairedDevices,
                                             remoteControlClientState = settingsState.remoteControlClientState,
+                                            aiPlaylistConnectionTest = aiPlaylistConnectionTest,
+                                            aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
                                         ),
                                         actions = SettingsRouteActions(
                                             onLightModeChange = onUseLightAppearanceChange,
@@ -1024,6 +1036,14 @@ internal fun DesktopPlayer(
                                             onRevokePairedDevice = settingsActions.onRevokePairedDevice,
                                             onConnectRemoteControl = settingsActions.onConnectRemoteControl,
                                             onDisconnectRemoteControl = settingsActions.onDisconnectRemoteControl,
+                                            onAiPlaylistEnabled = onAiPlaylistEnabled,
+                                            onAiPlaylistBaseUrl = onAiPlaylistBaseUrl,
+                                            onAiPlaylistModel = onAiPlaylistModel,
+                                            onAiPlaylistMode = onAiPlaylistMode,
+                                            onAiPlaylistTargetTrackCount = onAiPlaylistTargetTrackCount,
+                                            onAiPlaylistSaveApiKey = onAiPlaylistSaveApiKey,
+                                            onAiPlaylistClearApiKey = onAiPlaylistClearApiKey,
+                                            onAiPlaylistTestConnection = onAiPlaylistTestConnection,
                                         ),
                                         modifier = Modifier.fillMaxSize(),
                                     )

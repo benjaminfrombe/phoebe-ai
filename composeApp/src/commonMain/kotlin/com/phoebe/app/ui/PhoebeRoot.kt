@@ -227,6 +227,7 @@ import com.phoebe.app.feature.search.LocalSavedSearchActions
 import com.phoebe.app.feature.search.SavedSearchActions
 import com.phoebe.app.feature.search.rememberSearchHistoryState
 import com.phoebe.app.feature.settings.DownloadManagerUiSummary
+import com.phoebe.app.feature.settings.AiPlaylistConnectionTestState
 import com.phoebe.app.feature.settings.SettingsCategory
 import com.phoebe.app.domain.ShellPlaybackState
 import com.phoebe.app.data.catalogAlbumsForArtist
@@ -416,6 +417,8 @@ private fun PhoebeRootStateHolder(
     val pendingDuplicatePlaylistAdd by state.pendingDuplicatePlaylistAdd.collectAsState()
     val playbackSnackbar by state.playbackSnackbar.collectAsState()
     val appUpdateState by state.appUpdateState.collectAsState()
+    val aiPlaylistConnectionTest by state.aiPlaylistConnectionTest.collectAsState()
+    val aiPlaylistKeySaveFailed by state.aiPlaylistKeySaveFailed.collectAsState()
     val pendingUpdateInstallConfirmation by state.pendingUpdateInstallConfirmation.collectAsState()
     val decadeMixNotice by state.decadeMixNotice.collectAsState()
     val radioStations by state.radioStations.collectAsState()
@@ -2166,6 +2169,16 @@ private fun PhoebeRootStateHolder(
                         remoteControlClientState = remoteControlClientState,
                         onOpenRemoteControl = { showDevicePicker = true },
                         onDisconnectRemoteControl = state::disconnectRemoteControl,
+                        aiPlaylistConnectionTest = aiPlaylistConnectionTest,
+                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
+                        onAiPlaylistEnabled = state::setAiPlaylistEnabled,
+                        onAiPlaylistBaseUrl = state::setAiPlaylistBaseUrl,
+                        onAiPlaylistModel = state::setAiPlaylistModel,
+                        onAiPlaylistMode = state::setAiPlaylistMode,
+                        onAiPlaylistTargetTrackCount = state::setAiPlaylistTargetTrackCount,
+                        onAiPlaylistSaveApiKey = state::saveAiPlaylistApiKey,
+                        onAiPlaylistClearApiKey = state::clearAiPlaylistApiKey,
+                        onAiPlaylistTestConnection = state::testAiPlaylistConnection,
                         showBottomChrome = false,
                     )
                     }
@@ -2620,6 +2633,8 @@ private fun PhoebeRootStateHolder(
                         appUpdateState = appUpdateState,
                         pairedDevices = pairedDevices,
                         remoteControlClientState = remoteControlClientState,
+                        aiPlaylistConnectionTest = aiPlaylistConnectionTest,
+                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
                     ),
                     settingsActions = SettingsActions(
                         onHomeSections = state::setHomeSections,
@@ -2679,6 +2694,14 @@ private fun PhoebeRootStateHolder(
                         onRevokePairedDevice = state::revokePairedDevice,
                         onConnectRemoteControl = { showDevicePicker = true },
                         onDisconnectRemoteControl = state::disconnectRemoteControl,
+                        onAiPlaylistEnabled = state::setAiPlaylistEnabled,
+                        onAiPlaylistBaseUrl = state::setAiPlaylistBaseUrl,
+                        onAiPlaylistModel = state::setAiPlaylistModel,
+                        onAiPlaylistMode = state::setAiPlaylistMode,
+                        onAiPlaylistTargetTrackCount = state::setAiPlaylistTargetTrackCount,
+                        onAiPlaylistSaveApiKey = state::saveAiPlaylistApiKey,
+                        onAiPlaylistClearApiKey = state::clearAiPlaylistApiKey,
+                        onAiPlaylistTestConnection = state::testAiPlaylistConnection,
                     ),
                     onOpenEventsDebugMenu = if (isDebugBuild()) {
                         { showEventsDebugMenu = true }

@@ -9,6 +9,7 @@ kotlin {
             dependencies {
                 implementation(project(":core:platform"))
                 implementation(project(":domain"))
+                implementation(project(":data:aiplaylists"))
                 implementation(project(":data:catalog"))
                 implementation(project(":data:database"))
                 implementation(project(":data:events"))

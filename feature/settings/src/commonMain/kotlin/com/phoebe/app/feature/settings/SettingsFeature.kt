@@ -3,6 +3,7 @@ package com.phoebe.app.feature.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AppSettings
 import com.phoebe.app.domain.AudioProcessingCapabilities
 import com.phoebe.app.domain.AudioProcessingSettings
@@ -41,7 +42,19 @@ data class SettingsRouteState(
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
     val pairedDevices: List<com.phoebe.app.remote.PairedRemoteDevice> = emptyList(),
     val remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
+    val aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
+    /** True right after a failed API key save (secure storage unavailable on this device). */
+    val aiPlaylistKeySaveFailed: Boolean = false,
 )
+
+/** Result of the "Test connection" action for the AI Playlists section. */
+@Immutable
+sealed interface AiPlaylistConnectionTestState {
+    data object Idle : AiPlaylistConnectionTestState
+    data object Testing : AiPlaylistConnectionTestState
+    data class Success(val reply: String) : AiPlaylistConnectionTestState
+    data class Failure(val message: String) : AiPlaylistConnectionTestState
+}
 
 @Immutable
 data class DownloadManagerUiSummary(
@@ -110,6 +123,14 @@ class SettingsRouteActions(
     val onRevokePairedDevice: (String) -> Unit = {},
     val onConnectRemoteControl: () -> Unit = {},
     val onDisconnectRemoteControl: () -> Unit = {},
+    val onAiPlaylistEnabled: (Boolean) -> Unit = {},
+    val onAiPlaylistBaseUrl: (String) -> Unit = {},
+    val onAiPlaylistModel: (String) -> Unit = {},
+    val onAiPlaylistMode: (AiPlaylistMode) -> Unit = {},
+    val onAiPlaylistTargetTrackCount: (Int) -> Unit = {},
+    val onAiPlaylistSaveApiKey: (String) -> Unit = {},
+    val onAiPlaylistClearApiKey: () -> Unit = {},
+    val onAiPlaylistTestConnection: () -> Unit = {},
 )
 
 @Composable
@@ -192,6 +213,16 @@ fun SettingsDesktopRoute(
         remoteControlClientState = state.remoteControlClientState,
         onConnectRemoteControl = actions.onConnectRemoteControl,
         onDisconnectRemoteControl = actions.onDisconnectRemoteControl,
+        aiPlaylistConnectionTest = state.aiPlaylistConnectionTest,
+        aiPlaylistKeySaveFailed = state.aiPlaylistKeySaveFailed,
+        onAiPlaylistEnabled = actions.onAiPlaylistEnabled,
+        onAiPlaylistBaseUrl = actions.onAiPlaylistBaseUrl,
+        onAiPlaylistModel = actions.onAiPlaylistModel,
+        onAiPlaylistMode = actions.onAiPlaylistMode,
+        onAiPlaylistTargetTrackCount = actions.onAiPlaylistTargetTrackCount,
+        onAiPlaylistSaveApiKey = actions.onAiPlaylistSaveApiKey,
+        onAiPlaylistClearApiKey = actions.onAiPlaylistClearApiKey,
+        onAiPlaylistTestConnection = actions.onAiPlaylistTestConnection,
         modifier = modifier,
         initialCategory = state.initialCategory,
     )
@@ -276,6 +307,16 @@ fun SettingsMobileRoute(
         remoteControlClientState = state.remoteControlClientState,
         onConnectRemoteControl = actions.onConnectRemoteControl,
         onDisconnectRemoteControl = actions.onDisconnectRemoteControl,
+        aiPlaylistConnectionTest = state.aiPlaylistConnectionTest,
+        aiPlaylistKeySaveFailed = state.aiPlaylistKeySaveFailed,
+        onAiPlaylistEnabled = actions.onAiPlaylistEnabled,
+        onAiPlaylistBaseUrl = actions.onAiPlaylistBaseUrl,
+        onAiPlaylistModel = actions.onAiPlaylistModel,
+        onAiPlaylistMode = actions.onAiPlaylistMode,
+        onAiPlaylistTargetTrackCount = actions.onAiPlaylistTargetTrackCount,
+        onAiPlaylistSaveApiKey = actions.onAiPlaylistSaveApiKey,
+        onAiPlaylistClearApiKey = actions.onAiPlaylistClearApiKey,
+        onAiPlaylistTestConnection = actions.onAiPlaylistTestConnection,
         modifier = modifier,
     )
 }

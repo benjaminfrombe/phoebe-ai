@@ -13,6 +13,7 @@ import com.phoebe.app.data.JellyfinPlayHistorySyncer
 import com.phoebe.app.data.LastFmAccountRepository
 import com.phoebe.app.data.LastFmPlaybackReporter
 import com.phoebe.app.data.LastFmService
+import com.phoebe.app.ai.AiPlaylistConfigRepository
 import com.phoebe.app.data.ListenBrainzAccountRepository
 import com.phoebe.app.data.ListenBrainzPlaybackReporter
 import com.phoebe.app.data.ListenBrainzService
@@ -94,6 +95,7 @@ class AppDependencies(
     val lastFmAccountRepository: LastFmAccountRepository,
     val lastFmPlaybackReporter: LastFmPlaybackReporter,
     val lastFmService: LastFmService,
+    val aiPlaylistConfigRepository: AiPlaylistConfigRepository,
     val secureCredentialStore: SecureCredentialStore,
     val audioPlayer: AudioPlayer,
     val castController: CastController,
@@ -250,6 +252,7 @@ class AppDependencies(
                 lastFmAccountRepository = services.lastFmAccountRepository,
                 lastFmPlaybackReporter = services.lastFmPlaybackReporter,
                 lastFmService = services.lastFmService,
+                aiPlaylistConfigRepository = services.aiPlaylistConfigRepository,
                 secureCredentialStore = services.secureCredentialStore,
                 audioPlayer = services.audioPlayer,
                 castController = services.castController,

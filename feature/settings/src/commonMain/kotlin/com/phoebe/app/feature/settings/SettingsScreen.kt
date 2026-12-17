@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.phoebe.app.domain.AiPlaylistMode
+import com.phoebe.app.domain.AiPlaylistSettings
 import com.phoebe.app.domain.AppSettings
 import com.phoebe.app.domain.AudioProcessingCapabilities
 import com.phoebe.app.domain.AudioProcessingSettings
@@ -119,6 +122,7 @@ enum class SettingsCategory(
     Notifications("Notifications", "Manage alerts", PhoebeIcon.Bell),
     About("About", "Version and links", PhoebeIcon.Settings),
     Advanced("Advanced", "Developer and advanced", PhoebeIcon.More),
+    AiPlaylists("AI Playlists", "Prompt-based playlists", PhoebeIcon.PlaylistPlay),
 }
 
 @Composable
@@ -196,6 +200,16 @@ fun SettingsDesktopView(
     remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
     onConnectRemoteControl: () -> Unit = {},
     onDisconnectRemoteControl: () -> Unit = {},
+    aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
+    aiPlaylistKeySaveFailed: Boolean = false,
+    onAiPlaylistEnabled: (Boolean) -> Unit = {},
+    onAiPlaylistBaseUrl: (String) -> Unit = {},
+    onAiPlaylistModel: (String) -> Unit = {},
+    onAiPlaylistMode: (AiPlaylistMode) -> Unit = {},
+    onAiPlaylistTargetTrackCount: (Int) -> Unit = {},
+    onAiPlaylistSaveApiKey: (String) -> Unit = {},
+    onAiPlaylistClearApiKey: () -> Unit = {},
+    onAiPlaylistTestConnection: () -> Unit = {},
     modifier: Modifier = Modifier,
     initialCategory: SettingsCategory = SettingsCategory.AudioPlayback,
 ) {
@@ -337,6 +351,19 @@ fun SettingsDesktopView(
                         onInstallUpdate = onInstallUpdate,
                     )
                     SettingsCategory.Advanced -> GenericPlaceholderCard(category.label)
+                    SettingsCategory.AiPlaylists -> AiPlaylistsSettingsCard(
+                        appSettings = appSettings,
+                        connectionTest = aiPlaylistConnectionTest,
+                        keySaveFailed = aiPlaylistKeySaveFailed,
+                        onEnabled = onAiPlaylistEnabled,
+                        onBaseUrl = onAiPlaylistBaseUrl,
+                        onModel = onAiPlaylistModel,
+                        onMode = onAiPlaylistMode,
+                        onTargetTrackCount = onAiPlaylistTargetTrackCount,
+                        onSaveApiKey = onAiPlaylistSaveApiKey,
+                        onClearApiKey = onAiPlaylistClearApiKey,
+                        onTestConnection = onAiPlaylistTestConnection,
+                    )
                 }
             }
         }
@@ -417,6 +444,16 @@ fun SettingsMobileView(
     remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
     onConnectRemoteControl: () -> Unit = {},
     onDisconnectRemoteControl: () -> Unit = {},
+    aiPlaylistConnectionTest: AiPlaylistConnectionTestState = AiPlaylistConnectionTestState.Idle,
+    aiPlaylistKeySaveFailed: Boolean = false,
+    onAiPlaylistEnabled: (Boolean) -> Unit = {},
+    onAiPlaylistBaseUrl: (String) -> Unit = {},
+    onAiPlaylistModel: (String) -> Unit = {},
+    onAiPlaylistMode: (AiPlaylistMode) -> Unit = {},
+    onAiPlaylistTargetTrackCount: (Int) -> Unit = {},
+    onAiPlaylistSaveApiKey: (String) -> Unit = {},
+    onAiPlaylistClearApiKey: () -> Unit = {},
+    onAiPlaylistTestConnection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -537,6 +574,21 @@ fun SettingsMobileView(
             updateState = appUpdateState,
             onCheckForUpdates = onCheckForUpdates,
             onInstallUpdate = onInstallUpdate,
+        )
+        SectionLabel("AI PLAYLISTS", PhoebeUi.accentLight)
+        AiPlaylistsSettingsCard(
+            appSettings = appSettings,
+            connectionTest = aiPlaylistConnectionTest,
+            keySaveFailed = aiPlaylistKeySaveFailed,
+            onEnabled = onAiPlaylistEnabled,
+            onBaseUrl = onAiPlaylistBaseUrl,
+            onModel = onAiPlaylistModel,
+            onMode = onAiPlaylistMode,
+            onTargetTrackCount = onAiPlaylistTargetTrackCount,
+            onSaveApiKey = onAiPlaylistSaveApiKey,
+            onClearApiKey = onAiPlaylistClearApiKey,
+            onTestConnection = onAiPlaylistTestConnection,
+            compact = true,
         )
     }
 }
@@ -3207,5 +3259,300 @@ private fun RemoteControlSettingsCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AiPlaylistsSettingsCard(
+    appSettings: AppSettings,
+    connectionTest: AiPlaylistConnectionTestState,
+    keySaveFailed: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onBaseUrl: (String) -> Unit,
+    onModel: (String) -> Unit,
+    onMode: (AiPlaylistMode) -> Unit,
+    onTargetTrackCount: (Int) -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: () -> Unit,
+    onTestConnection: () -> Unit,
+    compact: Boolean = false,
+) {
+    val settings = appSettings.aiPlaylists
+    var apiKey by remember { mutableStateOf("") }
+    SettingsCard {
+        Text("AI Playlists", color = PhoebeUi.primaryText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        SettingsSwitchRow(
+            title = "Enable AI playlists",
+            subtitle = "Generate playlists from a text prompt with an LLM and your Plex library's sonic analysis.",
+            checked = settings.enabled,
+            onCheckedChange = onEnabled,
+        )
+        if (!settings.enabled) return@SettingsCard
+        Spacer(Modifier.height(12.dp))
+        AiPlaylistTextField(
+            label = "LLM endpoint (OpenAI-compatible base URL)",
+            placeholder = "https://api.example.com/v1",
+            value = settings.baseUrl,
+            onCommit = onBaseUrl,
+            compact = compact,
+        )
+        Spacer(Modifier.height(12.dp))
+        AiPlaylistTextField(
+            label = "Model",
+            placeholder = "gpt-4o-mini",
+            value = settings.model,
+            onCommit = onModel,
+            compact = compact,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("API key", color = PhoebeUi.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (settings.apiKeyConfigured) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("API key stored securely", color = PhoebeUi.secondaryText, fontSize = 12.sp)
+                TextButton(onClick = {
+                    apiKey = ""
+                    onClearApiKey()
+                }) {
+                    Text("Remove key", color = PhoebeUi.accentLight, fontSize = 12.sp)
+                }
+            }
+        } else {
+            AiPlaylistTextField(
+                label = null,
+                placeholder = "API key",
+                value = apiKey,
+                onCommit = { key ->
+                    apiKey = ""
+                    onSaveApiKey(key)
+                },
+                compact = compact,
+                password = true,
+                trailing = {
+                    TextButton(
+                        enabled = apiKey.isNotBlank(),
+                        onClick = {
+                            val key = apiKey
+                            apiKey = ""
+                            onSaveApiKey(key)
+                        },
+                    ) {
+                        Text(
+                            "Save key",
+                            color = if (apiKey.isNotBlank()) PhoebeUi.accentLight else PhoebeUi.mutedText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+            )
+        }
+        if (keySaveFailed) {
+            Text(
+                "Secure storage unavailable on this device",
+                color = PhoebeUi.accentLight,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Mode", color = PhoebeUi.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        AiPlaylistModeSelector(
+            selected = settings.mode,
+            onSelected = onMode,
+        )
+        Text(
+            AiPlaylistModeCopy(settings.mode),
+            color = PhoebeUi.secondaryText,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Playlist length: ${settings.targetTrackCount} tracks",
+            color = PhoebeUi.primaryText,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Slider(
+            value = settings.targetTrackCount.toFloat(),
+            onValueChange = { value ->
+                val count = AiPlaylistSettings.MinTargetTrackCount +
+                    ((value.roundToInt() - AiPlaylistSettings.MinTargetTrackCount) / AiPlaylistStep) * AiPlaylistStep
+                val clamped = count.coerceIn(AiPlaylistSettings.MinTargetTrackCount, AiPlaylistSettings.MaxTargetTrackCount)
+                if (clamped != settings.targetTrackCount) {
+                    onTargetTrackCount(clamped)
+                }
+            },
+            valueRange = AiPlaylistSettings.MinTargetTrackCount.toFloat()..AiPlaylistSettings.MaxTargetTrackCount.toFloat(),
+            steps = (AiPlaylistSettings.MaxTargetTrackCount - AiPlaylistSettings.MinTargetTrackCount) / AiPlaylistStep - 1,
+            modifier = Modifier.padding(vertical = 4.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = PhoebeUi.accentLight,
+                activeTrackColor = PhoebeUi.accentLight,
+                inactiveTrackColor = PhoebeUi.progressTrack,
+            ),
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("${AiPlaylistSettings.MinTargetTrackCount}", color = PhoebeUi.mutedText, fontSize = 11.sp)
+            Text("${AiPlaylistSettings.MaxTargetTrackCount}", color = PhoebeUi.mutedText, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                enabled = connectionTest != AiPlaylistConnectionTestState.Testing,
+                onClick = onTestConnection,
+            ) {
+                Text(
+                    if (connectionTest == AiPlaylistConnectionTestState.Testing) "Testing…" else "Test connection",
+                    color = if (connectionTest == AiPlaylistConnectionTestState.Testing) PhoebeUi.mutedText else PhoebeUi.accentLight,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            when (val test = connectionTest) {
+                is AiPlaylistConnectionTestState.Success -> Text(
+                    "Connected: ${test.reply}",
+                    color = PhoebeUi.secondaryText,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                is AiPlaylistConnectionTestState.Failure -> Text(
+                    test.message,
+                    color = PhoebeUi.accentLight,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                AiPlaylistConnectionTestState.Testing -> Text(
+                    "Testing connection…",
+                    color = PhoebeUi.secondaryText,
+                    fontSize = 12.sp,
+                )
+                AiPlaylistConnectionTestState.Idle -> {}
+            }
+        }
+        Text(
+            "Tempo/BPM filters are not available: Plex does not expose BPM.",
+            color = PhoebeUi.mutedText,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+private const val AiPlaylistStep = 5
+
+private fun AiPlaylistModeCopy(mode: AiPlaylistMode): String = when (mode) {
+    AiPlaylistMode.Curate -> "Finds candidates with Plex sonic similarity, then the LLM curates. Balanced."
+    AiPlaylistMode.Deep -> "Sends your whole library to the LLM. Best quality, large prompts; libraries under 10,000 tracks."
+    AiPlaylistMode.Fast -> "LLM writes a search plan, the app executes it. Cheapest."
+}
+
+@Composable
+private fun AiPlaylistModeSelector(
+    selected: AiPlaylistMode,
+    onSelected: (AiPlaylistMode) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(PhoebeUi.subtleFill)
+            .border(BorderStroke(1.dp, PhoebeUi.border), RoundedCornerShape(10.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AiPlaylistMode.entries.forEach { mode ->
+            val isSelected = mode == selected
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isSelected) PhoebeUi.accent.copy(alpha = 0.16f) else androidx.compose.ui.graphics.Color.Transparent)
+                    .border(
+                        BorderStroke(1.dp, if (isSelected) PhoebeUi.accent.copy(alpha = 0.30f) else androidx.compose.ui.graphics.Color.Transparent),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.RadioButton,
+                        onClick = { onSelected(mode) },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    mode.name,
+                    color = if (isSelected) PhoebeUi.accentLight else PhoebeUi.secondaryText,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiPlaylistTextField(
+    label: String?,
+    placeholder: String,
+    value: String,
+    onCommit: (String) -> Unit,
+    compact: Boolean,
+    password: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    var text by remember(value) { mutableStateOf(value) }
+    label?.let {
+        Text(it, color = PhoebeUi.primaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(6.dp))
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onCommit(text) }),
+            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            textStyle = TextStyle(color = PhoebeUi.primaryText, fontSize = if (compact) 12.sp else 13.sp),
+            cursorBrush = SolidColor(PhoebeUi.accentLight),
+            modifier = Modifier
+                .weight(1f)
+                .height(42.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(PhoebeUi.panel.copy(alpha = 0.58f))
+                .border(BorderStroke(1.dp, PhoebeUi.border), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .onFocusChanged { focusState ->
+                    if (!focusState.isFocused && text != value) {
+                        onCommit(text)
+                    }
+                },
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    if (text.isBlank()) {
+                        Text(placeholder, color = PhoebeUi.mutedText, fontSize = if (compact) 12.sp else 13.sp)
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        trailing?.invoke()
     }
 }

@@ -7,6 +7,7 @@ import com.phoebe.app.data.JellyfinProviderAdapter
 import com.phoebe.app.data.JellyfinPlayHistorySyncer
 import com.phoebe.app.data.AppSettingsRepository
 import com.phoebe.app.data.ArtistEventsRepository
+import com.phoebe.app.ai.AiPlaylistConfigRepository
 import com.phoebe.app.data.CatalogItemMutationService
 import com.phoebe.app.data.CatalogRepository
 import com.phoebe.app.data.CatalogSyncService
@@ -137,6 +138,7 @@ data class AppGraphServices(
     val lastFmAccountRepository: LastFmAccountRepository,
     val lastFmPlaybackReporter: LastFmPlaybackReporter,
     val lastFmService: LastFmService,
+    val aiPlaylistConfigRepository: AiPlaylistConfigRepository,
     val secureCredentialStore: SecureCredentialStore,
     val audioPlayer: AudioPlayer,
     val castController: CastController,
@@ -204,6 +206,7 @@ interface AppGraphContributions {
     val lastFmAccountRepository: LastFmAccountRepository
     val lastFmPlaybackReporter: LastFmPlaybackReporter
     val lastFmService: LastFmService
+    val aiPlaylistConfigRepository: AiPlaylistConfigRepository
     val audioPlayer: AudioPlayer
     val castController: CastController
     val playbackTransportService: PlaybackTransportService
@@ -270,6 +273,7 @@ interface AppGraphProviders {
         lastFmAccountRepository: LastFmAccountRepository,
         lastFmPlaybackReporter: LastFmPlaybackReporter,
         lastFmService: LastFmService,
+        aiPlaylistConfigRepository: AiPlaylistConfigRepository,
         secureCredentialStore: SecureCredentialStore,
         audioPlayer: AudioPlayer,
         castController: CastController,
@@ -321,6 +325,7 @@ interface AppGraphProviders {
             lastFmAccountRepository = lastFmAccountRepository,
             lastFmPlaybackReporter = lastFmPlaybackReporter,
             lastFmService = lastFmService,
+            aiPlaylistConfigRepository = aiPlaylistConfigRepository,
             secureCredentialStore = secureCredentialStore,
             audioPlayer = audioPlayer,
             castController = castController,

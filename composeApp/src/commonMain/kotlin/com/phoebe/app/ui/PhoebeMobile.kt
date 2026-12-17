@@ -417,6 +417,17 @@ internal fun MobileBrowseShell(
     remoteControlClientState: com.phoebe.app.remote.RemoteControlSessionState = com.phoebe.app.remote.RemoteControlSessionState(),
     onOpenRemoteControl: () -> Unit = {},
     onDisconnectRemoteControl: () -> Unit = {},
+    aiPlaylistConnectionTest: com.phoebe.app.feature.settings.AiPlaylistConnectionTestState =
+        com.phoebe.app.feature.settings.AiPlaylistConnectionTestState.Idle,
+    aiPlaylistKeySaveFailed: Boolean = false,
+    onAiPlaylistEnabled: (Boolean) -> Unit = {},
+    onAiPlaylistBaseUrl: (String) -> Unit = {},
+    onAiPlaylistModel: (String) -> Unit = {},
+    onAiPlaylistMode: (com.phoebe.app.domain.AiPlaylistMode) -> Unit = {},
+    onAiPlaylistTargetTrackCount: (Int) -> Unit = {},
+    onAiPlaylistSaveApiKey: (String) -> Unit = {},
+    onAiPlaylistClearApiKey: () -> Unit = {},
+    onAiPlaylistTestConnection: () -> Unit = {},
     initialExpandedPhoneSection: PhoneHomeAccordionSection? = null,
     homeListState: LazyListState? = null,
     showBottomChrome: Boolean = true,
@@ -661,6 +672,8 @@ internal fun MobileBrowseShell(
                         appUpdateState = appUpdateState,
                         pairedDevices = pairedDevices,
                         remoteControlClientState = remoteControlClientState,
+                        aiPlaylistConnectionTest = aiPlaylistConnectionTest,
+                        aiPlaylistKeySaveFailed = aiPlaylistKeySaveFailed,
                         initialCategory = if (section == BrowseSection.Downloads) {
                             SettingsCategory.Downloads
                         } else {
@@ -722,6 +735,14 @@ internal fun MobileBrowseShell(
                         onRevokePairedDevice = onRevokePairedDevice,
                         onConnectRemoteControl = onOpenRemoteControl,
                         onDisconnectRemoteControl = onDisconnectRemoteControl,
+                        onAiPlaylistEnabled = onAiPlaylistEnabled,
+                        onAiPlaylistBaseUrl = onAiPlaylistBaseUrl,
+                        onAiPlaylistModel = onAiPlaylistModel,
+                        onAiPlaylistMode = onAiPlaylistMode,
+                        onAiPlaylistTargetTrackCount = onAiPlaylistTargetTrackCount,
+                        onAiPlaylistSaveApiKey = onAiPlaylistSaveApiKey,
+                        onAiPlaylistClearApiKey = onAiPlaylistClearApiKey,
+                        onAiPlaylistTestConnection = onAiPlaylistTestConnection,
                     ),
                     modifier = Modifier.fillMaxSize().padding(top = chromePadding.top, bottom = chromePadding.bottom),
                 )

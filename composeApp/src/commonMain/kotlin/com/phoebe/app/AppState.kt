@@ -1,6 +1,7 @@
 package com.phoebe.app
 
 import com.phoebe.app.domain.Album
+import com.phoebe.app.domain.AiPlaylistMode
 import com.phoebe.app.domain.AudioAnalysisFrame
 import com.phoebe.app.domain.AppSettings
 import com.phoebe.app.domain.ArtistEventsLoadState
@@ -8,6 +9,7 @@ import com.phoebe.app.domain.AudioProcessingCapabilities
 import com.phoebe.app.domain.AudioProcessingSettings
 import com.phoebe.app.domain.DownloadPolicySettings
 import com.phoebe.app.domain.StreamingPolicySettings
+import com.phoebe.app.feature.settings.AiPlaylistConnectionTestState
 import com.phoebe.app.domain.EventSettings
 import com.phoebe.app.domain.Artist
 import com.phoebe.app.domain.CatalogSnapshot
@@ -282,6 +284,10 @@ class AppState(
     val appSettings = dependencies.appSettingsRepository.settings
     val listenBrainzFeedbackTarget = dependencies.listenBrainzPlaybackReporter.feedbackTarget
     val listenBrainzCredentialAvailability = dependencies.listenBrainzAccountRepository.storageAvailability
+    private val mutableAiPlaylistConnectionTest = MutableStateFlow<AiPlaylistConnectionTestState>(AiPlaylistConnectionTestState.Idle)
+    val aiPlaylistConnectionTest: StateFlow<AiPlaylistConnectionTestState> = mutableAiPlaylistConnectionTest.asStateFlow()
+    private val mutableAiPlaylistKeySaveFailed = MutableStateFlow(false)
+    val aiPlaylistKeySaveFailed: StateFlow<Boolean> = mutableAiPlaylistKeySaveFailed.asStateFlow()
     private val mutablePersistEqualizerSettings = MutableStateFlow(false)
     private val mutableEqualizerProfile = MutableStateFlow(EqualizerProfile.Default.normalized())
     val equalizerProfile: StateFlow<EqualizerProfile> = mutableEqualizerProfile.asStateFlow()
@@ -3884,6 +3890,49 @@ class AppState(
 
     fun setListenBrainzSubmitCurrentTrackFeedback(enabled: Boolean) = scope.launch {
         dependencies.listenBrainzService.setSubmitCurrentTrackFeedback(enabled)
+    }
+
+    fun setAiPlaylistEnabled(enabled: Boolean) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setEnabled(enabled)
+    }
+
+    fun setAiPlaylistBaseUrl(url: String) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setBaseUrl(url)
+    }
+
+    fun setAiPlaylistModel(model: String) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setModel(model)
+    }
+
+    fun setAiPlaylistMode(mode: AiPlaylistMode) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setMode(mode)
+    }
+
+    fun setAiPlaylistTargetTrackCount(count: Int) = scope.launch {
+        dependencies.aiPlaylistConfigRepository.setTargetTrackCount(count)
+    }
+
+    fun saveAiPlaylistApiKey(key: String) = scope.launch {
+        mutableAiPlaylistKeySaveFailed.value = false
+        mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Idle
+        val saved = dependencies.aiPlaylistConfigRepository.saveApiKey(key)
+        mutableAiPlaylistKeySaveFailed.value = !saved
+    }
+
+    fun clearAiPlaylistApiKey() = scope.launch {
+        mutableAiPlaylistKeySaveFailed.value = false
+        mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Idle
+        dependencies.aiPlaylistConfigRepository.clearApiKey()
+    }
+
+    fun testAiPlaylistConnection() = scope.launch {
+        if (mutableAiPlaylistConnectionTest.value == AiPlaylistConnectionTestState.Testing) return@launch
+        mutableAiPlaylistConnectionTest.value = AiPlaylistConnectionTestState.Testing
+        val result = dependencies.aiPlaylistConfigRepository.testConnection()
+        mutableAiPlaylistConnectionTest.value = result.fold(
+            onSuccess = { AiPlaylistConnectionTestState.Success(it) },
+            onFailure = { AiPlaylistConnectionTestState.Failure(it.message ?: "Connection failed") },
+        )
     }
 
     fun submitListenBrainzFeedback(score: ListenBrainzFeedbackScore) = scope.launch {
