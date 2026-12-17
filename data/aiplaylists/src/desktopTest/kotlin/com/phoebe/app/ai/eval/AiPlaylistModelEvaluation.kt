@@ -48,8 +48,9 @@ class AiPlaylistModelEvaluation {
     )
 
     private companion object {
+        /** Model ids are endpoint specific (they must match what the endpoint actually serves); override with PHOEBE_EVAL_MODELS. */
         val DefaultModels =
-            "vllm/nvidia/GLM-5.3-Flash-NVFP4,vllm/qwen/Qwen4-35B-A3B,vllm/zai/glm-5.3"
+            "vllm/nvidia/GLM-5.3-Flash-NVFP4,vllm/qwen/qwen4-35b-a3b,vllm/zai/glm-5.3"
         val Prompts = listOf(
             "slow groove songs like Sexual Healing, tempo 80-100 BPM",
             "90s hip hop party",

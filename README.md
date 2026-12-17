@@ -128,6 +128,107 @@ For UI architecture and navigation rules, see [Compose Architecture Guidelines](
 - **Multiplatform** — Android, iOS, desktop (JVM), and browser (Kotlin/Wasm) targets from a shared Compose UI and data layer. The web build supports URL routes (`/search`, `/library`, `/artist/…`, `/album/…`, `/player`, and related paths) for deep linking.
 - **Offline-friendly persistence** — SQLDelight-backed catalog, session, media sources, library preferences, downloads state, play history, and lyrics cached across restarts.
 
+## AI Playlists
+
+Describe a playlist in plain language ("slow groove songs like Sexual Healing", "90s hip hop party") and Phoebe builds it from your own library: one prompt goes to the LLM you configure, one pass goes to your Plex server, and the result is a real playlist you can play or save back to Plex.
+
+- **Plex only.** Library access uses Plex's sonic-similarity endpoint (`GET /library/metadata/{ratingKey}/nearest`), its genre/mood/style tag vocabularies, and section search. On any other provider AI Playlists stays unavailable.
+- **Any OpenAI-compatible chat completions endpoint.** Point Phoebe at a base URL, an API key and a model; the client posts to `<base-url>/chat/completions` (streaming and plain JSON, 180 s timeout) and parses the reply tolerantly (markdown fences and stray prose are stripped before the JSON is read).
+- **Off by default.** Turn it on in Settings > AI Playlists. The API key is kept in the platform secure credential store and never in app settings. Entry points (Home mixes card, desktop sidebar row) appear only once the feature is enabled, so the default UI is untouched.
+
+### Modes
+
+| Mode | What happens | Trade-off |
+|------|--------------|-----------|
+| **Deep** | The whole library (every track plus the tag vocabulary) is sent to the LLM as a stable, cacheable system-message prefix, ordered by ratingKey; the model picks the playlist in one shot. Offered only for libraries up to 10,000 tracks. | Highest quality, highest cost: about 136k prompt tokens for a 7k-track library. Any library change invalidates the cache. |
+| **Curate** (default) | Deterministic local retrieval builds up to 300 candidates: seed tracks found by matching titles/artists in the prompt, their `/nearest` sonic neighbours, plus genre/mood/style and decade matches. The LLM then picks and orders from that candidate list. | Balanced. Retrieval is reproducible (same prompt and library give the same candidates) and the prompt stays small. |
+| **Fast** | The LLM returns only a small JSON plan (seed tracks, tags, year bounds, similarity thresholds) that the app executes locally. | Cheapest, a couple of thousand tokens. The model never sees a track list, so its judgement of what actually matches is indirect. |
+
+Whatever the mode, every returned id is checked against the candidate set, duplicates are dropped by id and by normalized title + artist, a per-artist cap keeps one performer from dominating, and fewer than 5 surviving tracks fails the run instead of saving a stub.
+
+### Limitations
+
+- **No tempo or BPM filtering.** The Plex API exposes no BPM or energy field. Prompts that ask for a tempo are approximated from genre, mood, era and the model's own knowledge, and the rationale says so.
+- **Sonic similarity needs Plex Pass.** `/nearest` only returns results for tracks the server has analysed sonically.
+- **Quality follows tag coverage.** Many libraries carry genres at artist level only; the retriever unions track-level tag hits with all tracks of artists carrying the tag.
+- **Deep mode token cost.** Large libraries mean very large prompts, which is why the mode is capped and why Curate is the default.
+
+### Testing against a real server
+
+Integration tests read their credentials from the environment and print `SKIPPED` when a variable is missing, so CI stays green:
+
+| Variable | Example value | Used by |
+|----------|---------------|---------|
+| `PHOEBE_TEST_PLEX_URL` | `https://plex.example.com:32400` | Plex tests, engine tests, eval |
+| `PHOEBE_TEST_PLEX_TOKEN` | `<plex-token>` | Plex tests, engine tests, eval |
+| `PHOEBE_TEST_PLEX_SECTION` | `17` | Plex tests, engine tests, eval |
+| `PHOEBE_TEST_PLEX_MACHINE_ID` | `<machine-id>` | Plex tests, engine tests, eval (optional; a placeholder server id is used when blank) |
+| `PHOEBE_TEST_LLM_URL` | `https://llm.example.com/v1` | LLM tests, engine tests, eval |
+| `PHOEBE_TEST_LLM_KEY` | `<api-key>` | LLM tests, engine tests, eval |
+| `PHOEBE_TEST_LLM_MODEL` | `<model-id>` | LLM tests, engine tests, eval |
+
+Keep the values in an untracked file such as `~/.phoebe-ai-test.env` and `source` it before running Gradle. The Gradle daemon does not pick up environment variables that were added after it started, so use `--no-daemon`:
+
+```bash
+source ~/.phoebe-ai-test.env
+./gradlew --no-daemon :data:aiplaylists:desktopTest --tests "*RealServer*"
+./gradlew --no-daemon :data:providers:plex:desktopTest --tests "*RealServer*"
+./gradlew --no-daemon :data:aiplaylists:desktopTest --tests "*RealIntegration*"
+```
+
+`PlexRealServerIntegrationTest` exercises tag vocabularies, the full track listing, search, `/nearest` distances and a playlist create/verify/delete round trip; `LlmRealEndpointIntegrationTest` checks a completion, a streamed response and that a wrong API key is reported as unauthorized; `AiPlaylistEngineRealIntegrationTest` runs the engine end to end in all three modes and never saves a playlist. Playlists created by these tests are named `phoebe-ai test ...` and deleted again afterwards.
+
+### Model evaluation
+
+`AiPlaylistModelEvaluation` runs every model against a fixed prompt set and writes a markdown report. It only runs with `PHOEBE_EVAL=1`; a normal test run never creates a playlist.
+
+```bash
+source ~/.phoebe-ai-test.env
+PHOEBE_EVAL=1 \
+PHOEBE_EVAL_MODELS="<model-id>,<other-model-id>" \
+PHOEBE_EVAL_PROMPTS=3 \
+PHOEBE_EVAL_DEEP=0 \
+./gradlew --no-daemon :data:aiplaylists:desktopTest --tests "*AiPlaylistModelEvaluation*"
+```
+
+- `PHOEBE_EVAL_MODELS`: comma-separated model ids; model ids are endpoint specific and must match what the endpoint serves.
+- `PHOEBE_EVAL_PROMPTS`: run only the first N of the six built-in prompts (useful for dry runs).
+- `PHOEBE_EVAL_DEEP=0`: skip the extra Deep run on the first prompt.
+
+The report lands in `data/aiplaylists/build/eval/ai-eval-<timestamp>.md` and covers latency, token counts, duplicate and hallucinated ids, distinct-artist spread and the first five tracks per run. Each successful playlist is saved to your server as `AI eval - <model> - <prompt>`; an existing playlist with that exact title is replaced, so re-running the evaluation does not pile up playlists.
+
+### End-to-end smoke (iOS simulator / desktop)
+
+The smoke run drives the real flow in the running app: sign in with the Plex token, configure the endpoint, generate, save, delete the test playlist. Pass the config as JSON from a file **outside the repo** (iOS launch argument, desktop env var):
+
+```json
+{
+  "plexToken": "<plex-token>",
+  "plexServerMachineId": "<machine-id>",
+  "plexSectionId": "<section-id>",
+  "llmBaseUrl": "https://llm.example.com/v1",
+  "llmApiKey": "<api-key>",
+  "llmModel": "<model-id>",
+  "prompt": "slow groove songs",
+  "mode": "Curate",
+  "saveToPlex": "true"
+}
+```
+
+iOS:
+
+```bash
+xcrun simctl launch --console-pty booted <bundle-id> --phoebe-ai-smoke=/absolute/path/ai-smoke.json
+```
+
+Desktop:
+
+```bash
+PHOEBE_AI_SMOKE_CONFIG=/absolute/path/ai-smoke.json ./gradlew :composeApp:run
+```
+
+Marker lines on stdout: `PHOEBE_AI_SMOKE_SIGNIN`, `..._CONFIG`, `..._GENERATED`, `..._SAVED`, `..._CLEANUP`, then `PHOEBE_AI_SMOKE_OK tracks=<n>`, or `PHOEBE_AI_SMOKE_FAILED reason=<...>`. None of them contain the Plex token or the LLM API key.
+
 ## Platforms
 
 | Platform | Get Phoebe | Local folders | Cast | Notes |
