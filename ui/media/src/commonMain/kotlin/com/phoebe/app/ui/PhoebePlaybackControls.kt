@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,29 @@ fun TransportIcon(
             tint = if (active) PhoebeUi.accentLight else PhoebeUi.primaryText,
             modifier = Modifier.size(iconSize),
             filled = filled,
+        )
+    }
+}
+
+@Composable
+fun AiPlaylistSeedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    buttonSize: Dp = 34.dp,
+) {
+    Box(
+        modifier
+            .size(buttonSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("player-ai-seed")
+            .semantics { contentDescription = "Create AI playlist based on this song" },
+        contentAlignment = Alignment.Center,
+    ) {
+        PhoebeIconView(
+            PhoebeIcon.InterwovenArrows,
+            tint = PhoebeUi.secondaryText,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

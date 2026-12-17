@@ -104,6 +104,13 @@ fun DesktopTransport(
     )
     val likeActions = LocalLikeActions.current
     val trackNavigationActions = LocalTrackNavigationActions.current
+    val aiPlaylistSeedActions = LocalAiPlaylistSeedActions.current
+    // AI seed entry point: only when the feature is enabled (non-null action) and a
+    // non-radio track is playing; hidden otherwise so default UI stays unchanged.
+    val aiSeedTrack = track?.takeIf {
+        aiPlaylistSeedActions.onCreateFromTrack != null && !it.isRadioSeedTrack()
+    }
+    val onAiPlaylistSeed: () -> Unit = { aiSeedTrack?.let { aiPlaylistSeedActions.onCreateFromTrack?.invoke(it) } }
     val canLike = track != null && (track.id.startsWith("radio:") || (likeActions.likesEnabled && track.canTogglePlexLike()))
     val liked = track != null && likeActions.isLiked(track)
     val showListenBrainzFeedback = track != null &&
@@ -178,6 +185,8 @@ fun DesktopTransport(
                         showAlbumLine = false,
                         showAudioQuality = false,
                         likeButtonSize = 32.dp,
+                        aiSeedTrack = aiSeedTrack,
+                        onAiPlaylistSeed = onAiPlaylistSeed,
                         onToggleLiked = { track?.let(likeActions.onToggleLiked) },
                         onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
                         onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
@@ -267,6 +276,8 @@ fun DesktopTransport(
                     showAlbumLine = true,
                     showAudioQuality = layoutPlan.showAudioQuality,
                     likeButtonSize = 34.dp,
+                    aiSeedTrack = aiSeedTrack,
+                    onAiPlaylistSeed = onAiPlaylistSeed,
                     onToggleLiked = { track?.let(likeActions.onToggleLiked) },
                     onOpenAlbum = { track?.let(trackNavigationActions.onOpenAlbumForTrack) },
                     onOpenArtist = { track?.let(trackNavigationActions.onOpenArtistForTrack) },
@@ -570,6 +581,8 @@ private fun DesktopTransportNowPlayingBlock(
     showAlbumLine: Boolean,
     showAudioQuality: Boolean,
     likeButtonSize: Dp,
+    aiSeedTrack: Track? = null,
+    onAiPlaylistSeed: () -> Unit = {},
     onToggleLiked: () -> Unit,
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
@@ -663,6 +676,13 @@ private fun DesktopTransportNowPlayingBlock(
             onClick = onToggleLiked,
             modifier = Modifier.size(likeButtonSize),
         )
+        if (aiSeedTrack != null) {
+            Spacer(Modifier.width(8.dp))
+            AiPlaylistSeedButton(
+                onClick = onAiPlaylistSeed,
+                modifier = Modifier.size(likeButtonSize),
+            )
+        }
         if (showListenBrainzFeedback) {
             Spacer(Modifier.width(8.dp))
             ListenBrainzFeedbackControls(
@@ -1384,3 +1404,7 @@ fun CastIcon(
         PhoebeIconView(PhoebeIcon.Cast, tint = strokeColor, modifier = Modifier.size(20.dp))
     }
 }
+
+/** Radio streams have no library artist to seed an AI playlist from. */
+private fun Track.isRadioSeedTrack(): Boolean =
+    id.startsWith("radio:") || radioNowPlayingSource != null

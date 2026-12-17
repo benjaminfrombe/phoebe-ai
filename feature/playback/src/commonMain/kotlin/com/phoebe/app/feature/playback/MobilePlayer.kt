@@ -150,6 +150,8 @@ private fun MobileExpandedUtilityControls(
     onUltimateGuitar: (Track) -> Unit,
     ultimateGuitarTrack: Track?,
     onVisualizerPreset: (NowPlayingVisualizerPreset) -> Unit,
+    aiSeedTrack: Track? = null,
+    onAiPlaylistSeed: (Track) -> Unit = {},
     showLikeControl: Boolean = false,
     liked: Boolean = false,
     onToggleLiked: () -> Unit = {},
@@ -169,6 +171,11 @@ private fun MobileExpandedUtilityControls(
                     active = liked,
                     filled = liked,
                 )
+            }
+        }
+        if (aiSeedTrack != null) {
+            MobileUtilityControl {
+                AiPlaylistSeedButton(onClick = { onAiPlaylistSeed(aiSeedTrack) })
             }
         }
         MobileUtilityControl {
@@ -737,6 +744,10 @@ fun MobilePlayer(
                     utilityTrack.id.startsWith("radio:") ||
                         (likeActions.likesEnabled && utilityTrack.canTogglePlexLike())
                     )
+                val aiPlaylistSeedActions = LocalAiPlaylistSeedActions.current
+                val utilityAiSeedTrack = utilityTrack?.takeIf {
+                    aiPlaylistSeedActions.onCreateFromTrack != null && !it.isRadioSeedTrack()
+                }
                 MobileExpandedUtilityControls(
                     castState = castState,
                     equalizerActive = equalizerProfile.enabled,
@@ -747,6 +758,10 @@ fun MobilePlayer(
                     onUltimateGuitar = onUltimateGuitar,
                     ultimateGuitarTrack = utilityTrack?.takeIf { showUltimateGuitarButton && it.title.isNotBlank() },
                     onVisualizerPreset = onVisualizerPreset,
+                    aiSeedTrack = utilityAiSeedTrack,
+                    onAiPlaylistSeed = { seedTrack ->
+                        aiPlaylistSeedActions.onCreateFromTrack?.invoke(seedTrack)
+                    },
                     showLikeControl = utilityShowLike,
                     liked = utilityTrack?.let(likeActions::isLiked) == true,
                     onToggleLiked = { utilityTrack?.let(likeActions.onToggleLiked) },
@@ -1146,3 +1161,7 @@ fun MobilePlayer(
             }
         }
     }
+
+/** Radio streams have no library artist to seed an AI playlist from. */
+private fun Track.isRadioSeedTrack(): Boolean =
+    id.startsWith("radio:") || radioNowPlayingSource != null
