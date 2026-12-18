@@ -1681,7 +1681,7 @@ fun PlaylistsMobileView(
                 if (aiPlaylistsEnabled) {
                     item(contentType = "create-ai") {
                         MobilePlaylistRow(
-                            icon = PhoebeIcon.InterwovenArrows,
+                            icon = PhoebeIcon.AiSparkles,
                             title = "Create AI Playlist",
                             subtitle = null,
                             accent = false,

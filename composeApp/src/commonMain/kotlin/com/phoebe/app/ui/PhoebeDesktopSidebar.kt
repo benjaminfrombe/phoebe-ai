@@ -215,7 +215,7 @@ internal fun Sidebar(
                 if (showAiPlaylists) {
                     item(key = "sidebar-playlists-create-ai", contentType = "create-ai") {
                         PlaylistRow(
-                            icon = PhoebeIcon.InterwovenArrows,
+                            icon = PhoebeIcon.AiSparkles,
                             title = "Create AI Playlist",
                             subtitle = null,
                             onClick = onOpenAiPlaylists,

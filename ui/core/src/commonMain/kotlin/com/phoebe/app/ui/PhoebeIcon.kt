@@ -11,6 +11,7 @@ enum class PhoebeIcon {
     Guitar,
     Knife,
     InterwovenArrows,
+    AiSparkles,
     MoodFace,
     SunglassesFace,
     GenreMasks,

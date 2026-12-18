@@ -93,6 +93,7 @@ private fun PhoebeIcon.svgResourcePath(filled: Boolean): String? =
         PhoebeIcon.Guitar -> "files/icons/phoebe_icon_guitar.svg"
         PhoebeIcon.Knife -> "files/icons/phoebe_icon_knife.svg"
         PhoebeIcon.InterwovenArrows -> "files/icons/phoebe_icon_interwoven_arrows.svg"
+        PhoebeIcon.AiSparkles -> "files/icons/phoebe_icon_ai_sparkles.svg"
         PhoebeIcon.MoodFace -> "files/icons/phoebe_icon_mood_face.svg"
         PhoebeIcon.SunglassesFace -> "files/icons/phoebe_icon_sunglasses_face.svg"
         PhoebeIcon.GenreMasks -> "files/icons/phoebe_icon_genre_masks.svg"

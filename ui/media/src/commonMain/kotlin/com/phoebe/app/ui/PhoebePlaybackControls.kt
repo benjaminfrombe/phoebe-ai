@@ -117,7 +117,7 @@ fun AiPlaylistSeedButton(
         contentAlignment = Alignment.Center,
     ) {
         PhoebeIconView(
-            PhoebeIcon.InterwovenArrows,
+            PhoebeIcon.AiSparkles,
             tint = PhoebeUi.secondaryText,
             modifier = Modifier.size(18.dp),
         )
