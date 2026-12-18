@@ -82,7 +82,7 @@ object AiPrompts {
         appendLine("- Use ONLY ids from the provided list. Never invent tracks or ids.")
         appendLine("- No duplicate tracks.")
         appendLine("- Never place two tracks by the same artist next to each other; spread artists evenly across the whole playlist so it does not feel like a various-artists dump, unless the user explicitly asks for a single artist.")
-        appendLine("- Prefer artist variety: spread your picks across many artists instead of loading the playlist with many tracks from a single artist.")
+        appendLine("- Prefer artist variety: aim for at least one distinct artist per 2-3 playlist slots; avoid taking 4 or more tracks from the same artist unless the user explicitly asks for that artist.")
         appendLine("- Vary your picks between generations: prefer lesser-known tracks and deeper album cuts over the most obvious popular hits when they fit the request equally well.")
         appendLine("- Tempo/BPM data is NOT available. If the user asks for a tempo or BPM range, approximate it with genre, mood, era and your knowledge of the songs, and mention this in the rationale.")
         appendLine("- The playlist title must be short and written in the language of the user's prompt.")

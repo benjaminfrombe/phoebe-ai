@@ -119,9 +119,12 @@ class LibraryCandidateRetriever(
 
         val perArtistCap = if (unique) UNIQUE_PER_ARTIST_CAP else PER_ARTIST_CAP
 
-        fun add(track: Track, exemptFromCap: Boolean): Boolean {
+        fun add(track: Track, exemptFromCap: Boolean, allowRecent: Boolean = false): Boolean {
             if (candidates.size >= maxCandidates) return false
             if (track.id in candidates) return false
+            // Variety: recently-used tracks stay out of the pool unless explicitly re-admitted
+            // (small-pool fallback); seeds are always admitted (explicit user intent).
+            if (!allowRecent && !exemptFromCap && track.id in recent) return false
             // Same song in another recording/album: keep the first (closest/highest ranked).
             if (!seenSongs.add(songKey(track))) return false
             val artist = artistKey(track)
@@ -134,7 +137,7 @@ class LibraryCandidateRetriever(
             return true
         }
 
-        for (seed in seeds.values) if (add(seed, exemptFromCap = true)) seedCount++
+        for (seed in seeds.values) if (add(seed, exemptFromCap = true, allowRecent = true)) seedCount++
 
         val nearestEra = applyEra(nearestTracks, era)
             .sortedWith(compareBy({ distances[it.id] ?: Double.MAX_VALUE }, { it.id }))
@@ -214,20 +217,23 @@ class LibraryCandidateRetriever(
         // Last resort: seeded shuffle over the (era-filtered) library. For non-unique
         // requests this is the original fallback; for unique requests it only runs when
         // the distinct-artist goal is still unmet after the relevance-ordered sources.
+        // Recently-used tracks are skipped here (add() filters them).
         if (candidates.size < 30 || (unique && distinctArtists() < goal)) {
             val pool = if (era == null) tracks else tracks.filter { it.year == null || it.year in era.min..era.max }
             for (track in seededShuffle(pool, varietySeed)) add(track, exemptFromCap = false)
         }
 
-        // Variety: demote recently-used tracks to the end of the candidate list (seeds stay
-        // anchored at the front). With a large pool they fall outside the LLM's window, so
-        // successive playlists stop reusing the same tracks; a small library still works.
-        val ordered = if (recent.isEmpty()) {
-            candidates.values.toList()
-        } else {
-            val (fresh, used) = candidates.values.toList().partition { it.id !in recent }
-            if (used.isNotEmpty()) log("Variety: demoted ${used.size} recently-used tracks to the end of the candidate list")
-            fresh + used
+        // Variety: when the fresh pool is still thin (small library or narrow prompt),
+        // re-admit recently-used tracks at the very end so the playlist can still be filled.
+        val varietyFloor = maxOf(2 * options.targetCount, 60)
+        if (recent.isNotEmpty() && candidates.size < varietyFloor) {
+            val pool = if (era == null) tracks else tracks.filter { it.year == null || it.year in era.min..era.max }
+            val shuffled = seededShuffle(pool, varietySeed)
+            val before = candidates.size
+            for (track in shuffled) if (track.id !in recent) add(track, exemptFromCap = false)
+            var reAdmitted = 0
+            for (track in shuffled) if (track.id in recent && add(track, exemptFromCap = false, allowRecent = true)) reAdmitted++
+            log("Variety: fresh pool $before < $varietyFloor; re-admitted $reAdmitted recently-used tracks at the end")
         }
 
         // Any sample/artist additions after the tagged groups count as fallback.
@@ -237,7 +243,7 @@ class LibraryCandidateRetriever(
         if (unique) log("Unique artists: ${distinctArtists()} distinct artists in candidates (goal $goal)")
 
         return CandidateSet(
-            candidates = ordered,
+            candidates = candidates.values.toList(),
             seeds = seeds.values.toList(),
             distances = distances,
         )
@@ -341,7 +347,7 @@ class LibraryCandidateRetriever(
     internal data class EraRange(val min: Int, val max: Int)
 
     internal companion object {
-        internal const val PER_ARTIST_CAP = 8
+        internal const val PER_ARTIST_CAP = 4
 
         /** Per-artist cap during ranking when uniqueArtists is on: keep slots for many artists. */
         internal const val UNIQUE_PER_ARTIST_CAP = 2

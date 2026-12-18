@@ -85,7 +85,12 @@ class AiPlaylistEngine(
                     )
                     val parsed = streamSelection(request, messages) { emit(it) }
                     val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, request.uniqueArtists, ::record)
-                    val spread = spreadAndLog(validated.tracks, ::emitLog)
+                    val varied = if (request.recentTrackIds.isEmpty()) {
+                        validated.tracks
+                    } else {
+                        replaceRecentPicks(validated.tracks, request.recentTrackIds, tracks, source, ::emitLog)
+                    }
+                    val spread = spreadAndLog(varied, ::emitLog)
                     emitLog("Selected ${validated.tracks.size} of ${tracks.size} library tracks")
                     emit(
                         completed(
@@ -209,9 +214,45 @@ class AiPlaylistEngine(
         }
     }.flowOn(Dispatchers.Default)
 
+    /**
+     * Deep-mode variety: the recent-track avoidance in the prompt is soft (the LLM still sees
+     * the whole library), so any pick that was used in a recent playlist is swapped for a
+     * sonically similar unused library track. Keeps the playlist size and vibe intact.
+     */
+    private suspend fun replaceRecentPicks(
+        tracks: List<Track>,
+        recentTrackIds: Set<String>,
+        library: List<Track>,
+        source: AiLibrarySource,
+        emitLog: suspend (String) -> Unit,
+    ): List<Track> {
+        val recentPicks = tracks.filter { it.id in recentTrackIds }
+        if (recentPicks.isEmpty()) return tracks
+        val used = tracks.mapTo(mutableSetOf()) { it.id }
+        val out = tracks.toMutableList()
+        var replaced = 0
+        for (recentPick in recentPicks) {
+            val index = out.indexOfFirst { it.id == recentPick.id }
+            if (index < 0) continue
+            val replacement = source.nearest(recentPick.id, 50, 0.45)
+                .map { it.track }
+                .firstOrNull { candidate ->
+                    candidate.id !in used && candidate.id !in recentTrackIds
+                }
+                ?: continue
+            out[index] = replacement
+            used.remove(recentPick.id)
+            used.add(replacement.id)
+            replaced++
+        }
+        if (replaced > 0) {
+            emitLog("Variety: replaced $replaced recently-used picks with sonically similar library tracks")
+        }
+        return out
+    }
+
     /** Streams a selection, forwarding deltas, and returns the parsed selection plus usage. */
-    private suspend fun streamSelection(
-        request: AiPlaylistRequest,
+    private suspend fun streamSelection(        request: AiPlaylistRequest,
         messages: List<LlmMessage>,
         emit: suspend (AiPlaylistEvent) -> Unit,
     ): ParsedSelection {
@@ -377,8 +418,23 @@ class AiPlaylistEngine(
         request: AiPlaylistRequest,
         emitLog: suspend (String) -> Unit,
     ): List<Track> {
+        // Variety: hard-exclude recently-used tracks when enough fresh ones remain.
+        val recent = request.recentTrackIds
+        val varietyPool = if (recent.isEmpty()) {
+            pool
+        } else {
+            val (fresh, used) = pool.partition { it.id !in recent }
+            when {
+                used.isEmpty() -> pool
+                fresh.size >= maxOf(request.targetCount, 30) -> {
+                    emitLog("Variety: excluded ${used.size} recently-used tracks from the pool")
+                    fresh
+                }
+                else -> pool
+            }
+        }
         val cap = if (request.uniqueArtists) 1 else 3
-        val capped = applyArtistCap(pool, request.targetCount, cap)
+        val capped = applyArtistCap(varietyPool, request.targetCount, cap)
         if (request.uniqueArtists && capped.droppedByCap > 0) {
             emitLog("Unique artists: kept 1 track per artist (dropped ${capped.droppedByCap})")
         }

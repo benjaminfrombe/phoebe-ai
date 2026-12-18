@@ -454,7 +454,10 @@ class LibraryCandidateRetrieverTest {
         )
 
         val ids = demoted.candidates.map { it.id }
-        assertTrue(logs.any { it.startsWith("Variety: demoted 3 recently-used tracks") }, "logs were $logs")
+        assertTrue(
+            logs.any { it.startsWith("Variety: fresh pool") && it.contains("re-admitted 3 recently-used tracks") },
+            "logs were $logs",
+        )
         // The recently-used tracks must all sit behind every fresh candidate.
         val lastFreshIndex = ids.indexOfLast { it !in recent }
         val firstRecentIndex = ids.indexOfFirst { it in recent }
