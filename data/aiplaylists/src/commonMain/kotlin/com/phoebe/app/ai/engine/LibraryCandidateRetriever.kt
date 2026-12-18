@@ -32,15 +32,25 @@ class LibraryCandidateRetriever(
         val varietySeed = if (options.seed != 0) options.seed else fnv1a(normPrompt)
         val recent = options.recentTrackIds
 
+        // Tag matching runs BEFORE seed detection: a prompt word already consumed as a
+        // genre/mood/style descriptor ("smooth 70's music" -> Smooth mood, 1970s era) must
+        // not ALSO become a song-title seed (the D'Angelo song "Smooth" hijacked the slot).
+        val matchedTags = collectTags(normPrompt, vocab)
+        val matchedTagWords = matchedTags.map { (_, value) -> normalize(value) }.toSet() +
+            matchedTags.flatMap { (_, value) -> normalize(value).split(' ') }
+
         // 2. Seed detection.
         val seeds = LinkedHashMap<String, Track>() // songKey -> representative track (lowest id)
         val requestedArtists = mutableSetOf<String>()
 
-        // a. Title matches.
+        // a. Title matches. Single-word titles only seed when the word is NOT already
+        //    consumed as a tag descriptor (common adjectives like "smooth" would otherwise
+        //    seed whatever song happens to carry that title).
         tracks.asSequence()
             .map { it to normalize(it.title) }
             .filter { (_, t) -> t.isNotEmpty() && (t.wordCount() >= 2 || t.length >= 6) }
             .filter { (_, t) -> containsPhrase(normPrompt, t) }
+            .filter { (_, t) -> t.wordCount() >= 2 || t !in matchedTagWords }
             .sortedWith(
                 compareByDescending<Pair<Track, String>> { (track, _) -> containsPhrase(normPrompt, normalize(track.artist)) }
                     .thenByDescending { (_, t) -> t.length }
@@ -92,9 +102,8 @@ class LibraryCandidateRetriever(
             log("Nearest for ${seed.title}: $kept tracks")
         }
 
-        // 4. Tag matching.
+        // 4. Tag matching (tags were collected before seed detection; see above).
         val tagHits = LinkedHashMap<String, Int>() // trackId -> number of matched tags
-        val matchedTags = collectTags(normPrompt, vocab)
         for ((kind, value) in matchedTags) {
             val byTag = source.tracksByTag(kind, value, 150)
             log("Tag ${kind.name}: $value -> ${byTag.size} tracks")

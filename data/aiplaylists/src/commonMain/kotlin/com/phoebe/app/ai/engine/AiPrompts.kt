@@ -21,9 +21,10 @@ object AiPrompts {
         previous: AiPlaylistResult? = null,
         uniqueArtists: Boolean = false,
         recentTracks: List<Track> = emptyList(),
+        eraConstraint: String? = null,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, selectionRules() + vocabularyBlock(vocabulary) + libraryBlock(tracks)),
-        LlmMessage(LlmRole.User, selectionUserBlock(prompt, targetCount, previous, uniqueArtists, recentTracks)),
+        LlmMessage(LlmRole.User, selectionUserBlock(prompt, targetCount, previous, uniqueArtists, recentTracks, eraConstraint)),
     )
 
     fun curateMessages(
@@ -32,13 +33,14 @@ object AiPrompts {
         targetCount: Int,
         previous: AiPlaylistResult? = null,
         uniqueArtists: Boolean = false,
+        eraConstraint: String? = null,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, selectionRules()),
         LlmMessage(LlmRole.User, buildString {
             appendLine("Candidate tracks:")
             candidates.forEach { appendLine(candidateLine(it)) }
             appendLine()
-            append(selectionUserBlock(prompt, targetCount, previous, uniqueArtists))
+            append(selectionUserBlock(prompt, targetCount, previous, uniqueArtists, eraConstraint = eraConstraint))
         }),
     )
 
@@ -48,6 +50,7 @@ object AiPrompts {
         targetCount: Int,
         previous: AiPlaylistResult? = null,
         uniqueArtists: Boolean = false,
+        eraConstraint: String? = null,
     ): List<LlmMessage> = listOf(
         LlmMessage(LlmRole.System, buildString {
             appendLine("You are a music playlist curator for a personal music library.")
@@ -70,7 +73,7 @@ object AiPrompts {
             appendLine("- The playlist title must be short and written in the language of the user's prompt.")
             append(vocabularyBlock(vocabulary, maxEntries = 400))
         }),
-        LlmMessage(LlmRole.User, planUserBlock(prompt, targetCount, previous, uniqueArtists)),
+        LlmMessage(LlmRole.User, planUserBlock(prompt, targetCount, previous, uniqueArtists, eraConstraint)),
     )
 
     private fun selectionRules(): String = buildString {
@@ -128,9 +131,11 @@ object AiPrompts {
         previous: AiPlaylistResult?,
         uniqueArtists: Boolean = false,
         recentTracks: List<Track> = emptyList(),
+        eraConstraint: String? = null,
     ): String = buildString {
         appendLine("Playlist request: $prompt")
         appendLine("Number of tracks: $targetCount")
+        eraConstraint?.let { appendLine(it) }
         if (uniqueArtists) {
             appendLine("Use each artist at most once in the playlist: return exactly $targetCount tracks, each by a different artist.")
         }
@@ -150,9 +155,11 @@ object AiPrompts {
         targetCount: Int,
         previous: AiPlaylistResult?,
         uniqueArtists: Boolean = false,
+        eraConstraint: String? = null,
     ): String = buildString {
         appendLine("Playlist request: $prompt")
         appendLine("Number of tracks: $targetCount")
+        eraConstraint?.let { appendLine(it) }
         if (uniqueArtists) {
             appendLine("Use each artist at most once in the playlist. Seeds must all be by different artists.")
         }

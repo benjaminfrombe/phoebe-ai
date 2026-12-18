@@ -59,6 +59,10 @@ class AiPlaylistEngine(
         }
 
         try {
+            val era = LibraryCandidateRetriever.parseEra(LibraryCandidateRetriever.normalize(request.prompt))
+            val eraConstraint = era?.let {
+                "Era constraint: only select tracks whose year is between ${it.min} and ${it.max}."
+            }
             when (request.mode) {
                 AiPlaylistMode.Deep -> {
                     val tracks = source.allTracks()
@@ -81,7 +85,7 @@ class AiPlaylistEngine(
                     }
                     val messages = AiPrompts.deepMessages(
                         tracks, source.vocabulary(), request.prompt, request.targetCount,
-                        request.previous, request.uniqueArtists, recentTracks,
+                        request.previous, request.uniqueArtists, recentTracks, eraConstraint,
                     )
                     val parsed = streamSelection(request, messages) { emit(it) }
                     val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, request.uniqueArtists, ::record)
@@ -90,7 +94,12 @@ class AiPlaylistEngine(
                     } else {
                         replaceRecentPicks(validated.tracks, request.recentTrackIds, tracks, source, ::emitLog)
                     }
-                    val spread = spreadAndLog(varied, ::emitLog)
+                    val eraEnforced = if (eraConstraint != null && era != null) {
+                        enforceEra(varied, tracks, era, request.seed, request.recentTrackIds) { emitLog(it) }
+                    } else {
+                        varied
+                    }
+                    val spread = spreadAndLog(eraEnforced, ::emitLog)
                     emitLog("Selected ${validated.tracks.size} of ${tracks.size} library tracks")
                     emit(
                         completed(
@@ -140,7 +149,10 @@ class AiPlaylistEngine(
                     }
                     val capped = candidates.candidates.take(MaxCurateCandidates)
                     emitLog("Candidates: ${capped.size} tracks")
-                    val messages = AiPrompts.curateMessages(capped, request.prompt, request.targetCount, request.previous, request.uniqueArtists)
+                    val messages = AiPrompts.curateMessages(
+                        capped, request.prompt, request.targetCount, request.previous,
+                        request.uniqueArtists, eraConstraint,
+                    )
                     val parsed = streamSelection(request, messages) { emit(it) }
                     val validated = validateSelection(parsed.selection, capped, request.targetCount, request.prompt, request.uniqueArtists, ::record)
                     val filled = if (request.uniqueArtists) {
@@ -251,6 +263,34 @@ class AiPlaylistEngine(
         return out
     }
 
+    /**
+     * Deep-mode era enforcement: the LLM sees the whole library and may still pick era
+     * mismatches (Sade for "70s music"). Drop picks whose known year sits outside the era
+     * and backfill deterministically from unused in-era library tracks.
+     */
+    private suspend fun enforceEra(
+        tracks: List<Track>,
+        library: List<Track>,
+        era: LibraryCandidateRetriever.EraRange,
+        seed: Int,
+        recentTrackIds: Set<String>,
+        emitLog: suspend (String) -> Unit,
+    ): List<Track> {
+        val inEra = tracks.filter { it.year != null && it.year in era.min..era.max }
+        val dropped = tracks.size - inEra.size
+        if (dropped == 0) return tracks
+        val used = inEra.mapTo(mutableSetOf()) { it.id }
+        val backfill = LibraryCandidateRetriever.seededShuffle(
+            library.filter {
+                it.id !in used && it.id !in recentTrackIds &&
+                    it.year != null && it.year in era.min..era.max
+            },
+            seed.takeIf { it != 0 } ?: 1,
+        ).take(dropped)
+        emitLog("Era: dropped $dropped picks outside ${era.min}-${era.max}; backfilled ${backfill.size} in-era library tracks")
+        return inEra + backfill
+    }
+
     /** Streams a selection, forwarding deltas, and returns the parsed selection plus usage. */
     private suspend fun streamSelection(        request: AiPlaylistRequest,
         messages: List<LlmMessage>,
@@ -273,7 +313,14 @@ class AiPlaylistEngine(
     }
 
     private suspend fun completePlan(request: AiPlaylistRequest): LlmUsageAndText {
-        val messages = AiPrompts.fastPlanMessages(source.vocabulary(), request.prompt, request.targetCount, request.previous, request.uniqueArtists)
+        val era = LibraryCandidateRetriever.parseEra(LibraryCandidateRetriever.normalize(request.prompt))
+        val eraConstraint = era?.let {
+            "Era constraint: only select tracks whose year is between ${it.min} and ${it.max}."
+        }
+        val messages = AiPrompts.fastPlanMessages(
+            source.vocabulary(), request.prompt, request.targetCount,
+            request.previous, request.uniqueArtists, eraConstraint,
+        )
         return try {
             val completion = llm.complete(request.endpoint, messages, temperature = SelectionTemperature, jsonObjectResponse = true)
             LlmUsageAndText(completion.content, completion.usage)
