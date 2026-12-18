@@ -212,6 +212,16 @@ internal fun Sidebar(
                         )
                     }
                 }
+                if (showAiPlaylists) {
+                    item(key = "sidebar-playlists-create-ai", contentType = "create-ai") {
+                        PlaylistRow(
+                            icon = PhoebeIcon.InterwovenArrows,
+                            title = "Create AI Playlist",
+                            subtitle = null,
+                            onClick = onOpenAiPlaylists,
+                        )
+                    }
+                }
                 if (likedSongsPlaylist != null) {
                     item(key = likedSongsPlaylist.id, contentType = "playlist-nav-liked") {
                         SidebarPlaylistDropRow(
