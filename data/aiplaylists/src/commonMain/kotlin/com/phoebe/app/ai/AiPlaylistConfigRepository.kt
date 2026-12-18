@@ -76,6 +76,17 @@ class AiPlaylistConfigRepository(
         appSettingsRepository.updateAiPlaylistSettings { it.copy(uniqueArtists = enabled) }
     }
 
+    /** Track ids used by recent AI playlists (for cross-generation variety). */
+    fun recentTrackIds(): List<String> = currentSettings().recentTrackIds
+
+    /** Appends the ids of a freshly generated playlist to the rolling recent list (cap 400). */
+    suspend fun recordGeneratedTracks(trackIds: List<String>) {
+        if (trackIds.isEmpty()) return
+        appSettingsRepository.updateAiPlaylistSettings { settings ->
+            settings.copy(recentTrackIds = (settings.recentTrackIds + trackIds).distinct().takeLast(400))
+        }
+    }
+
     /**
      * Stores the key in secure storage and sets `apiKeyConfigured = true`. When the secure store
      * write fails (or storage is unavailable) the key is kept in memory for the current app

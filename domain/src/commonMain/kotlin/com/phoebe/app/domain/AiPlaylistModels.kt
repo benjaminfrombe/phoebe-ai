@@ -16,6 +16,8 @@ data class AiPlaylistSettings(
     val targetTrackCount: Int = DefaultTargetTrackCount,
     /** When true the generated playlist contains at most one track per artist. */
     val uniqueArtists: Boolean = false,
+    /** Rolling list of track ids used by recent AI playlists (variety: avoid immediate reuse). */
+    val recentTrackIds: List<String> = emptyList(),
 ) {
     fun normalized(): AiPlaylistSettings = copy(
         baseUrl = baseUrl.trim().trimEnd('/'),

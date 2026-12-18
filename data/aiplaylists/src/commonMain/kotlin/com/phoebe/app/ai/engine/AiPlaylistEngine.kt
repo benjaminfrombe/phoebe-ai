@@ -73,7 +73,16 @@ class AiPlaylistEngine(
                         return@flow
                     }
                     emitLog("Library: ${tracks.size} tracks")
-                    val messages = AiPrompts.deepMessages(tracks, source.vocabulary(), request.prompt, request.targetCount, request.previous, request.uniqueArtists)
+                    val recentTracks = if (request.recentTrackIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val byId = tracks.associateBy { it.id }
+                        request.recentTrackIds.mapNotNull(byId::get)
+                    }
+                    val messages = AiPrompts.deepMessages(
+                        tracks, source.vocabulary(), request.prompt, request.targetCount,
+                        request.previous, request.uniqueArtists, recentTracks,
+                    )
                     val parsed = streamSelection(request, messages) { emit(it) }
                     val validated = validateSelection(parsed.selection, tracks, request.targetCount, request.prompt, request.uniqueArtists, ::record)
                     val spread = spreadAndLog(validated.tracks, ::emitLog)
@@ -100,7 +109,12 @@ class AiPlaylistEngine(
                     val candidates = coroutineScope {
                         val logChannel = Channel<String>(Channel.UNLIMITED)
                         val retrieverJob = async {
-                            val options = RetrievalOptions(request.targetCount, request.uniqueArtists)
+                            val options = RetrievalOptions(
+                                targetCount = request.targetCount,
+                                uniqueArtists = request.uniqueArtists,
+                                seed = request.seed,
+                                recentTrackIds = request.recentTrackIds,
+                            )
                             val set = curateRetriever.retrieve(request.prompt, options) { logChannel.trySend(it) }
                             logChannel.close()
                             set
@@ -203,7 +217,7 @@ class AiPlaylistEngine(
     ): ParsedSelection {
         var usage: LlmUsage? = null
         var text: String? = null
-        llm.stream(request.endpoint, messages).collect { event ->
+        llm.stream(request.endpoint, messages, temperature = SelectionTemperature).collect { event ->
             when (event) {
                 is LlmStreamEvent.Delta -> emit(AiPlaylistEvent.LlmDelta(event.text))
                 is LlmStreamEvent.Completed -> {
@@ -220,12 +234,12 @@ class AiPlaylistEngine(
     private suspend fun completePlan(request: AiPlaylistRequest): LlmUsageAndText {
         val messages = AiPrompts.fastPlanMessages(source.vocabulary(), request.prompt, request.targetCount, request.previous, request.uniqueArtists)
         return try {
-            val completion = llm.complete(request.endpoint, messages, jsonObjectResponse = true)
+            val completion = llm.complete(request.endpoint, messages, temperature = SelectionTemperature, jsonObjectResponse = true)
             LlmUsageAndText(completion.content, completion.usage)
         } catch (e: LlmException) {
             if (e.kind == LlmErrorKind.Http) {
                 // Some servers reject response_format; retry once without it.
-                val completion = llm.complete(request.endpoint, messages, jsonObjectResponse = false)
+                val completion = llm.complete(request.endpoint, messages, temperature = SelectionTemperature, jsonObjectResponse = false)
                 LlmUsageAndText(completion.content, completion.usage)
             } else {
                 throw e
@@ -583,6 +597,13 @@ class AiPlaylistEngine(
         const val MinCandidates = 5
         const val MinValidTracks = 5
         const val MaxCurateCandidates = 300
+
+        /**
+         * Sampling temperature for the selection/plan calls. Slightly stochastic on purpose:
+         * identical prompts then still yield different picks across generations (research-backed
+         * variety lever; deterministic retrieval alone does not stop popular-fallback repetition).
+         */
+        const val SelectionTemperature = 0.7
 
         /** Legacy seed query variants, tried in order: full string, " - " / " by " prefix, shorter word prefixes. */
         internal fun legacySeedCandidates(query: String): List<String> {

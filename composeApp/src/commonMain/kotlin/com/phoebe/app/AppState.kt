@@ -3978,6 +3978,10 @@ class AppState(
         persistUniqueArtists = { enabled ->
             dependencies.aiPlaylistConfigRepository.setUniqueArtists(enabled)
         },
+        recentTrackIdsProvider = { dependencies.aiPlaylistConfigRepository.recentTrackIds() },
+        persistRecentTracks = { ids ->
+            dependencies.aiPlaylistConfigRepository.recordGeneratedTracks(ids)
+        },
         clock = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     )
 

@@ -409,4 +409,57 @@ class LibraryCandidateRetrieverTest {
         assertTrue(maxPerArtist <= LibraryCandidateRetriever.PER_ARTIST_CAP, "max per artist was $maxPerArtist")
         assertTrue(set.candidates.isNotEmpty())
     }
+
+    // ---------------------------------------------------------------- variety (seed + recent demotion)
+
+    @Test
+    fun differentSeedsProduceDifferentCandidateOrderForSamePrompt() = runTest {
+        val source = FakeSource(library, broadVocab, nearestForSexualHealing)
+        val first = retriever(source).retrieve(
+            "dance party",
+            RetrievalOptions(seed = 1),
+        ) { }
+        val second = retriever(source).retrieve(
+            "dance party",
+            RetrievalOptions(seed = 2),
+        ) { }
+
+        // Same relevance sources, different ordering: the first candidates differ per seed.
+        // (The pools may differ slightly at the edges: the per-artist cap keeps a
+        // seed-dependent subset when one artist has more tracks than the cap allows.)
+        val firstIds = first.candidates.map { it.id }
+        val secondIds = second.candidates.map { it.id }
+        assertEquals(firstIds.size, secondIds.size)
+        assertTrue(firstIds.take(5) != secondIds.take(5), "ordering did not vary with the seed: seed1=${firstIds.take(8)} seed2=${secondIds.take(8)}")
+    }
+
+    @Test
+    fun seedZeroKeepsPromptDerivedDeterministicOrder() = runTest {
+        val source = FakeSource(library, broadVocab, nearestForSexualHealing)
+        val first = retriever(source).retrieve("dance party", RetrievalOptions(seed = 0)) { }
+        val second = retriever(source).retrieve("dance party", RetrievalOptions(seed = 0)) { }
+
+        assertEquals(first.candidates.map { it.id }, second.candidates.map { it.id })
+    }
+
+    @Test
+    fun recentlyUsedTracksAreDemotedToTheEndOfTheCandidateList() = runTest {
+        val (baseline, _) = run("dance party", FakeSource(library, broadVocab, nearestForSexualHealing))
+        val recent = baseline.candidates.take(3).map { it.id }.toSet()
+
+        val (demoted, logs) = run(
+            "dance party",
+            FakeSource(library, broadVocab, nearestForSexualHealing),
+            options = RetrievalOptions(recentTrackIds = recent),
+        )
+
+        val ids = demoted.candidates.map { it.id }
+        assertTrue(logs.any { it.startsWith("Variety: demoted 3 recently-used tracks") }, "logs were $logs")
+        // The recently-used tracks must all sit behind every fresh candidate.
+        val lastFreshIndex = ids.indexOfLast { it !in recent }
+        val firstRecentIndex = ids.indexOfFirst { it in recent }
+        assertTrue(firstRecentIndex == -1 || firstRecentIndex > lastFreshIndex, "ids were $ids")
+        // And the recent tracks are still present (demoted, not dropped).
+        assertTrue(ids.any { it in recent }, "recent tracks were dropped instead of demoted")
+    }
 }

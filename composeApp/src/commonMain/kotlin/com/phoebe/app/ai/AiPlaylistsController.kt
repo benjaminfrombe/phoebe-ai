@@ -56,6 +56,8 @@ class AiPlaylistsController(
     private val savePlaylist: suspend (title: String, tracks: List<Track>) -> Result<String>,
     private val playTracks: (List<Track>) -> Unit,
     private val persistUniqueArtists: suspend (Boolean) -> Unit = {},
+    private val recentTrackIdsProvider: () -> List<String> = { emptyList() },
+    private val persistRecentTracks: suspend (List<String>) -> Unit = {},
     private val clock: () -> Long,
 ) {
     private val mutableState = MutableStateFlow(AiPlaylistsUiState())
@@ -223,6 +225,8 @@ class AiPlaylistsController(
                 targetCount = currentTargetCount,
                 uniqueArtists = mutableState.value.uniqueArtists,
                 previous = previous,
+                seed = kotlin.random.Random.nextInt(),
+                recentTrackIds = recentTrackIdsProvider().toSet(),
             )
             try {
                 generator(request).collect { event ->
@@ -243,6 +247,7 @@ class AiPlaylistsController(
                         }
                         is AiPlaylistEvent.Completed -> {
                             lastResult = event.result
+                            persistRecentTracks(event.result.tracks.map { it.id })
                             mutableState.update { it.copy(phase = event.result.toReadyPhase()) }
                         }
                         is AiPlaylistEvent.Failed -> {

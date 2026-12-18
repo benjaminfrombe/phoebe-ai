@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -77,6 +80,7 @@ fun AiPlaylistsScreen(
     modifier: Modifier = Modifier,
     bottomContentPadding: Dp = 0.dp,
 ) {
+    val focusManager = LocalFocusManager.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxWidth < MobileCompactBreakpoint
         val contentPadding = if (compact) {
@@ -90,7 +94,10 @@ fun AiPlaylistsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // Tap anywhere outside the prompt field dismisses the keyboard (iOS keeps
+                // the keyboard open otherwise; clickable children consume their own taps).
+                .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
         ) {
             Box(
                 Modifier

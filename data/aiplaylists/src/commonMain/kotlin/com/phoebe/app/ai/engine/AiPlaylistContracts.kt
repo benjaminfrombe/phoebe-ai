@@ -14,6 +14,10 @@ data class AiPlaylistRequest(
     val uniqueArtists: Boolean = false,
     /** Set when the user regenerates with a modified prompt. */
     val previous: AiPlaylistResult? = null,
+    /** Per-generation variety seed; 0 keeps the historical deterministic behaviour (tests). */
+    val seed: Int = 0,
+    /** Track ids used in recent playlists, so the engine can vary its picks. */
+    val recentTrackIds: Set<String> = emptySet(),
 )
 
 data class AiPlaylistResult(
@@ -47,6 +51,14 @@ data class RetrievalOptions(
     val targetCount: Int = 40,
     /** When true the retriever gathers enough distinct artists for one track per artist. */
     val uniqueArtists: Boolean = false,
+    /**
+     * Per-generation variety seed. 0 keeps the historical fully-deterministic order
+     * (derived from the prompt); any other value shuffles within relevance tiers so
+     * successive generations surface different tracks from the same pools.
+     */
+    val seed: Int = 0,
+    /** Track ids used in recent playlists; retrievers demote them to the end of the pool. */
+    val recentTrackIds: Set<String> = emptySet(),
 )
 
 /** Deterministic candidate retrieval for curate mode (implemented by another task). */

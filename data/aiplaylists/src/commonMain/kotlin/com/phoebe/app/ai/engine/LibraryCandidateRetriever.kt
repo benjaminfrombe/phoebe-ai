@@ -28,6 +28,10 @@ class LibraryCandidateRetriever(
         val era = parseEra(normPrompt)
         if (era != null) log("Era: ${era.min}-${era.max}")
 
+        // Variety seed: per-generation when provided, prompt-derived otherwise (tests).
+        val varietySeed = if (options.seed != 0) options.seed else fnv1a(normPrompt)
+        val recent = options.recentTrackIds
+
         // 2. Seed detection.
         val seeds = LinkedHashMap<String, Track>() // songKey -> representative track (lowest id)
         val requestedArtists = mutableSetOf<String>()
@@ -97,8 +101,10 @@ class LibraryCandidateRetriever(
             for (track in byTag) tagHits[track.id] = (tagHits[track.id] ?: 0) + 1
         }
         val tracksById = tracks.associateBy { it.id }
-        val multiTag = tagHits.filterValues { it >= 2 }.keys.mapNotNull(tracksById::get).sortedBy { it.id }
-        val singleTag = tagHits.filterValues { it == 1 }.keys.mapNotNull(tracksById::get).sortedBy { it.id }
+        // Shuffle within tag tiers with the variety seed: same relevance, different order
+        // per generation, so the LLM does not see the exact same list every run.
+        val multiTag = seededShuffle(tagHits.filterValues { it >= 2 }.keys.mapNotNull(tracksById::get).sortedBy { it.id }, varietySeed)
+        val singleTag = seededShuffle(tagHits.filterValues { it == 1 }.keys.mapNotNull(tracksById::get).sortedBy { it.id }, varietySeed)
 
         // 6. Ranking.
         val candidates = LinkedHashMap<String, Track>()
@@ -162,7 +168,7 @@ class LibraryCandidateRetriever(
                 .mapTo(mutableSetOf()) { artistKey(it) }
             if (taggedArtistKeys.isNotEmpty()) {
                 val before = candidates.size
-                val pool = tracks.filter { artistKey(it) in taggedArtistKeys }.sortedBy { it.id }
+                val pool = seededShuffle(tracks.filter { artistKey(it) in taggedArtistKeys }.sortedBy { it.id }, varietySeed)
                 for (track in applyEra(pool, era)) add(track, exemptFromCap = false)
                 log("Unique artists: tag-artist expansion +${candidates.size - before} tracks")
             }
@@ -210,7 +216,18 @@ class LibraryCandidateRetriever(
         // the distinct-artist goal is still unmet after the relevance-ordered sources.
         if (candidates.size < 30 || (unique && distinctArtists() < goal)) {
             val pool = if (era == null) tracks else tracks.filter { it.year == null || it.year in era.min..era.max }
-            for (track in seededShuffle(pool, fnv1a(normPrompt))) add(track, exemptFromCap = false)
+            for (track in seededShuffle(pool, varietySeed)) add(track, exemptFromCap = false)
+        }
+
+        // Variety: demote recently-used tracks to the end of the candidate list (seeds stay
+        // anchored at the front). With a large pool they fall outside the LLM's window, so
+        // successive playlists stop reusing the same tracks; a small library still works.
+        val ordered = if (recent.isEmpty()) {
+            candidates.values.toList()
+        } else {
+            val (fresh, used) = candidates.values.toList().partition { it.id !in recent }
+            if (used.isNotEmpty()) log("Variety: demoted ${used.size} recently-used tracks to the end of the candidate list")
+            fresh + used
         }
 
         // Any sample/artist additions after the tagged groups count as fallback.
@@ -220,7 +237,7 @@ class LibraryCandidateRetriever(
         if (unique) log("Unique artists: ${distinctArtists()} distinct artists in candidates (goal $goal)")
 
         return CandidateSet(
-            candidates = candidates.values.toList(),
+            candidates = ordered,
             seeds = seeds.values.toList(),
             distances = distances,
         )
